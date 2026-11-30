@@ -251,9 +251,12 @@ def handoff_claim(arguments):
     task_id = payload["task"]
     base_url = resolve_base_url()
     fields = {"actor": payload["actor"]}
-    cli_user = resolve_cli_user()
-    if cli_user:
-        fields["on_behalf_of"] = cli_user
+    # REQ-10 凭票零登录：显式 --on-behalf-of 优先，缺省回落 CLI 本人登录身份，
+    # 两皆无则省略该字段（服务端再回落最近一次 claim 记录的 obo）——零登录时
+    # 不得回落共享 HOME 的缓存身份，执行者标签必须显式钉死。
+    delegate = getattr(arguments, "on_behalf_of", None) or resolve_cli_user()
+    if delegate:
+        fields["on_behalf_of"] = delegate
     try:
         status, response = perform("POST", f"{base_url}/api/tasks/{task_id}/claims", fields=fields, sigt=arguments.handoff)
     except ServiceUnavailable as error:

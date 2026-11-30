@@ -27,11 +27,14 @@ def build_request(role, arguments, sigt_payload=None):
     command = arguments.command
 
     def sigt_attribution():
-        # AC-16 委托流归因：actor=令牌签发人（问责锁定），on_behalf_of=CLI 本人登录身份（执行者）。
+        # AC-16 委托流归因 + REQ-10 凭票零登录：actor=令牌签发人（问责锁定）；
+        # on_behalf_of 显式 --on-behalf-of 参数优先，缺省回落 CLI 本人登录身份，
+        # 两皆无则省略该字段（服务端再回落最近一次 claim 记录的 obo）——
+        # 零登录时不得回落共享 HOME 的缓存身份，执行者标签必须显式钉死。
         fields = {"actor": sigt_payload["actor"]}
-        cli_user = resolve_cli_user()
-        if cli_user:
-            fields["on_behalf_of"] = cli_user
+        delegate = getattr(arguments, "on_behalf_of", None) or resolve_cli_user()
+        if delegate:
+            fields["on_behalf_of"] = delegate
         return fields
 
     if command == "health":
@@ -237,7 +240,9 @@ def build_request(role, arguments, sigt_payload=None):
     if command == "user-list":
         return "GET", "/api/users", None, None
     if command == "sigt-reissue":
-        fields = present({"actor": arguments.actor, "repo": getattr(arguments, "repo", None)})
+        # REQ-10 修正案二：服务端按最近一次 task.claimed 记录派生执行者身份，
+        # 客户端不再携带 actor（自由 --actor 已移除）。
+        fields = present({"repo": getattr(arguments, "repo", None)})
         return "POST", f"/api/tasks/{arguments.task_id}/sigt", fields, None
     if command == "doc-get":
         return "GET", f"/api/docs/{urllib.parse.quote(arguments.name, safe='/')}", None, None

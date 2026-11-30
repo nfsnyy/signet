@@ -143,7 +143,9 @@ class SkillDriftTests(unittest.TestCase):
             self.assertIn(directory, self.body)
 
     def test_handoff_flow_documented(self):
-        for token in ("--handoff", ".signet-token", "lease.renewed"):
+        # REQ-10/AC-06：handoff 入场凭票零登录锚在场（新纪律），
+        # 原 handoff 三锚不回退。
+        for token in ("--handoff", ".signet-token", "lease.renewed", "凭票零登录"):
             self.assertIn(token, self.body)
 
 

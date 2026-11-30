@@ -6,7 +6,7 @@ from fastapi.responses import Response
 
 from .. import authn, readmodel
 from ..collaboration import collab_answer, collab_send
-from ..domain import task_path, validate_actor_alias
+from ..domain import task_path
 from ..errors import AuthorizationError, NotFoundError, PlatformError
 from ..service import (
     block,
@@ -18,6 +18,7 @@ from ..service import (
     enhancement,
     evidence_manifest,
     init_task,
+    last_claim_event,
     resolve_spec_asset,
     resolve_task_evidence,
     sigt_repo_field,
@@ -29,7 +30,7 @@ from ..service import (
 )
 from ..taskfile import read_task
 from ..vetoes import settle_expired_vetoes
-from .authnz import credentials, load_authoritative_task, ok, require_user_context
+from .authnz import credentials, is_orchestration_label, load_authoritative_task, ok, require_user_context
 from .context import (
     _sigt_task_guard,
     _verify_sigt_project,
@@ -131,29 +132,49 @@ def claims_endpoint(request: Request, task_id: str, body: ClaimBody | None = Non
     on_behalf_of = body.on_behalf_of if body else None
     repo_value = body.repo if body else None
     if context["kind"] == "sigt":
-        # sigt 幂等接管：同 actor 续期（lease.renewed）/ 无租约重 claim，
-        # 响应携带完整任务包（AC-01/AC-03）。AC-16：on_behalf_of 记录执行者（CLI 本人登录身份）。
+        # sigt 幂等接管：同 actor 续期（lease.renewed）/ 委托转交（task.claimed），
+        # 响应携带完整任务包（AC-01/AC-03）；无活跃租约一律 403 claim.not_claimed
+        # （REQ-10：无租约重 claim 与 Draft 抢占通道已删除）。
         # T17：任务按注册表全局定位；sigt 项目绑定不符即拒（403 authz.project_denied）。
         repository = task_repository(app_ctx, request, task_id, repo_value, for_write=True)
         return ok(claim_with_sigt(
             repository, task_id, context["actor"], on_behalf_of, sigt_repo=context.get("repo")))
+    # REQ-10/AC-01：权威 claim 人本人授权主体门禁——交互会话（kind=user）的 actor
+    # 为编排账号标签（agent-*/spec-*，§8-4 口径）一律 403，权威账本零副作用
+    # （门禁先于仓库定位与任何写面）。owner/operator 人本人授权主体受理，
+    # 请求体 on_behalf_of 由 claim_authoritative 记录于 task.claimed（签发钉死执行者）。
+    if context["kind"] == "user" and is_orchestration_label(request_actor(request)):
+        raise AuthorizationError(
+            "authz.claim_human_only",
+            "authoritative claim requires a human principal; orchestration accounts (agent-*/spec-*) are rejected",
+        )
     repository = task_repository(app_ctx, request, task_id, repo_value, for_write=True)
-    return ok(claim_authoritative(repository, task_id, request_actor(request)))
+    return ok(claim_authoritative(repository, task_id, request_actor(request), on_behalf_of))
 
 
 def task_sigt_reissue_endpoint(request: Request, task_id: str, body: SigtReissueBody):
     # T23/REQ-5（EP-05）：SIGT 重发授权远程通道——仅本人登录（sigt/PAT 403、匿名 401）。
-    # 按 (task_id, actor, 项目 project_id) 确定性重铸（mint_sigt 与 claim 签发同源，
-    # 同参数重发逐字一致）；零账本副作用（不落事件、不动 HEAD）；动作落
-    # service-audit.jsonl（action=reissue-sigt，actor=操作 operator，source="api"）。
+    # REQ-10/修正案二：执行者身份派生自该任务最近一次 task.claimed 事件的 actor
+    # （签发人，AC-16 问责锁定），请求体所携 actor 一律不采纳（自由 --actor 取消）；
+    # 无 claim 记录 → 409 claim.not_claimed；repo 恒=任务所属项目 project_id；
+    # mint_sigt 与 claim 签发同源，同参数重发逐字一致；零账本副作用（不落事件、
+    # 不动 HEAD）；动作落 service-audit.jsonl（action=reissue-sigt，actor=操作
+    # operator，source="api"）。
     app_ctx = request.app.state.app_ctx
     context = require_user_context(request)
-    validate_actor_alias(body.actor)
     repository = task_repository(app_ctx, request, task_id, body.repo)
+    claim_event = last_claim_event(repository, task_id)
+    if claim_event is None:
+        raise PlatformError(
+            "claim.not_claimed",
+            "task has no task.claimed record; sigt cannot be derived (REQ-10: identity derives from the claim record)",
+            exit_code=3,
+        )
+    actor = claim_event.get("actor")
     repo_field = sigt_repo_field(repository)
-    token = authn.mint_sigt(task_id, body.actor, repo_field)
-    authn.append_audit("reissue-sigt", body.actor, actor=context["actor"], source="api")
-    return ok({"task_id": task_id, "actor": body.actor, "repo": repo_field, "sigt": token})
+    token = authn.mint_sigt(task_id, actor, repo_field)
+    authn.append_audit("reissue-sigt", actor, actor=context["actor"], source="api")
+    return ok({"task_id": task_id, "actor": actor, "repo": repo_field, "sigt": token})
 
 
 def task_asset_endpoint(request: Request, task_id: str, name: str, repo: str | None = None):

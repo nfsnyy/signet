@@ -96,6 +96,8 @@ class OperatorSkillDriftTests(unittest.TestCase):
     def test_card_template_sections_documented(self):
         for token in ("角色", "入场", "输入材料", "收尾协议"):
             self.assertIn(token, self.doc_face)
+        # REQ-10/AC-06：派活/返场卡身份要求 sigt 单轨锚在场（新纪律）。
+        self.assertIn("sigt 单轨", self.doc_face)
 
     def test_reconcile_checklist_documented(self):
         for token in ("一案一行", "sha256", "__pycache__"):

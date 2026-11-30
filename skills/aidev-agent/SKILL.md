@@ -30,9 +30,9 @@ whenToUse: 当任务位于 aidev 工作区（目录里含 task.md、AGENTS.md、
 
 | 动词 | 作用 | 关键参数 | 前置条件 |
 |---|---|---|---|
-| `login` | 登录平台服务，令牌写入本机 `~/.signet/client.json`（sigt 委托流中作为执行者身份来源） | `--user`、`--password` | 服务可达 |
-| `status` | 查看任务状态、inbox/outbox-collab 文件列表（只读） | `--workspace` | 已登录（CLI 自动携带令牌） |
-| `log` | 回放任务事件日志（只读） | `--repo`、`--task-id` | 已登录 |
+| `login` | 登录平台服务（人工/过渡兼容通道；凭票零登录下 agent 会话不使用——执行者身份一律来自 sigt 派生） | `--user`、`--password` | 服务可达 |
+| `status` | 查看任务状态、inbox/outbox-collab 文件列表（只读） | `--workspace` | 已登录或工作区附带 sigt（CLI 自动携带凭据） |
+| `log` | 回放任务事件日志（只读） | `--repo`、`--task-id` | 已登录或工作区附带 sigt（CLI 自动携带凭据） |
 | `claim` | 领取任务，生成 claim 提案 | `--actor`、`--on-behalf-of` | 任务 Ready、无活跃租约、contract/ 哈希与 pin 一致 |
 | `submit` | 提交实现，生成 submit 提案 | `--actor`、`--on-behalf-of`、`--report <文件>`、`--evidence <文件>`（可重复） | 任务 In Progress 且**你持有活跃租约** |
 | `block` | 因定义/前提问题阻塞任务 | `--actor`、`--on-behalf-of`、`--reason`、`--evidence`（可重复） | 任务 In Progress 且你持有租约 |
@@ -40,19 +40,21 @@ whenToUse: 当任务位于 aidev 工作区（目录里含 task.md、AGENTS.md、
 | `collab-send` | 向另一个任务发协作消息 | `--type`、`--to-task`、`--summary`、`--details` | 见第 4 节 |
 | `collab-answer` | 应答发给你任务的协作消息 | `--message-id`、`--action`、`--note` | 消息在 inbox/ 且轮到你 |
 | `handoff-inspect` | 纯本地解析并验签 handoff 能力令牌（sigt），输出 v/task/actor/repo 与 valid，不联网 | `<令牌>`（位置参数） | 读本机 `~/.signet/server-secret` |
+| `sigt-reissue` | 按 task_id 重发该任务 sigt——执行者身份由服务端派生自最近一次 claim 记录（CLI 无 `--actor`）；服务端实际仅本人交互登录可用，agent 面调用一律 403 | `--task-id`（`--repo` 可省略） | 服务端仅本人登录 |
 | `health` | 检查平台服务连通性（只读探针） | 无 | 无 |
 
-operator 面动词（`init-repository/init-task/freeze/refreeze/sync/verify/reject/close/ship/void/adjudicate/veto/inbox/login/user-create/user-disable/user-reset-password/user-list/sigt-reissue/doc-get/doc-put`）**不是你用的**，不要尝试调用。
+operator 面动词（`init-repository/init-task/freeze/refreeze/sync/verify/reject/close/ship/void/adjudicate/veto/inbox/login/user-create/user-disable/user-reset-password/user-list/doc-get/doc-put`）**不是你用的**，不要尝试调用。
 
-## 1.1 登录与凭据（T2 起）
+## 1.1 凭票零登录（REQ-10 起）
 
-- 平台全部 API（除 `/api/health` 与 `/api/login`）都要求凭据：CLI 用户先用 `aidev-operator.py login --user <名> --password <口令>` 登录，令牌写入 `~/.signet/client.json`，此后两个 CLI 的所有动词自动以 `Authorization: Bearer` 携带。
+- **凭票零登录**：agent 会话一律 sigt 单轨——不 login、不建号、不读任何本地登录缓存身份；执行者身份一律派生自任务 claim 记录（claim 受理时签发钉死），任何凭据不得携带调用方自由填写的身份字段。
+- 平台 API 的凭据面：`/api/health` 与 `/api/login` 匿名可达，其余端点要求凭据（交互会话 Bearer / 能力令牌 sigt）。CLI 携 sigt 时自动以 sigt 附带、不发 Bearer。
 - 服务端按凭据身份覆盖请求体中的 `actor` / `on_behalf_of`：事件归因永远等于凭据身份，`--actor` 参数仅保留签名兼容。
-- 凭据纪律：CLI 令牌与 handoff 令牌只在本机、本工作区内使用，绝不外发；`handoff-inspect` 只读本机 secret，不联网。
+- 凭据纪律：handoff 令牌只在本机、本工作区内使用，绝不外发；`handoff-inspect` 只读本机 secret，不联网。
 
 ## 1.2 handoff 令牌会话启动（claim --handoff）
 
-- 从 operator 拿到 sigt 后，入场第一步：`python <平台路径>\aidev-agent.py claim --handoff <sigt> --workspace <工作区目录>`。CLI 先在**本地预检**验签（复算 HMAC，不发任何请求；坏令牌在指向死端口时也会被拒绝），通过后向服务端幂等接管任务，并把完整任务包落地工作区：`task.md`、`AGENTS.md`、`contract/` 三件套与全部资产（逐项校验 sha256）、`.signet-token`、状态仓根 `hints.md`（有则注入）。
+- 从 operator 拿到 sigt 后（凭票零登录：**无任何先登录步骤**），入场第一步：`python <平台路径>\aidev-agent.py claim --handoff <sigt> --workspace <工作区目录>`。CLI 先在**本地预检**验签（复算 HMAC，不发任何请求；坏令牌在指向死端口时也会被拒绝），通过后向服务端幂等接管任务，并把完整任务包落地工作区：`task.md`、`AGENTS.md`、`contract/` 三件套与全部资产（逐项校验 sha256）、`.signet-token`、状态仓根 `hints.md`（有则注入）。
 - **工作区自动附带**：含 `.signet-token` 的工作区执行 `status` / `submit` 等动词时，CLI 自动以 sigt 附带（无需 `--handoff`、`--actor`）；`submit` 走服务端直回流，状态立即 Implemented。每轮循环先 `status`；被拒或状态与预期不符时先 `log` 读事件链再决定。
 - **重 claim（幂等续作）**：同 actor 持 sigt 重跑 claim = 接管 + 续期（`lease.renewed` 事件、`expires_at` 顺延 24h）；换 actor 必须先由 operator 释放租约，令牌不会越权接管他人租约。
 - **返场**：reject 后若工作区投影未刷新、提案 stale（`proposal.stale` / `proposal.spec_pin_mismatch`），处置 = 请 operator sync 后重 claim；不得手改 `task.md` 强推。
@@ -112,7 +114,7 @@ operator 面动词（`init-repository/init-task/freeze/refreeze/sync/verify/reje
 ### 6.2 收尾
 
 - 回归口径分层：自验与收尾的回归默认=快速层全绿 + 集成层影响面关联子集；全量集成层仅在定时/发布/重大核心变更时跑；除非卡面另有钉名，自验与收尾不得自行扩为全量回归。
-- 收尾必须关闭自己起的全部服务进程（先按端口定位 PID 再杀，注意别只杀掉包装 shell）、清理编排残留（临时工作区、临时 HOME、编排账号）。
+- 收尾必须关闭自己起的全部服务进程（先按端口定位 PID 再杀，注意别只杀掉包装 shell）、清理编排残留（临时工作区、临时 HOME）。
 - 中断或收尾前在工作区写 `handoff.md` 交接摘要：进展 / 下一步 / 环境残留，供接续者（或返场的自己）入场直读。
 
 ### 6.3 反哺（双通道，勿混）

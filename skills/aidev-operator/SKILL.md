@@ -17,7 +17,7 @@ whenToUse: 当用户要求我接管/执行 operator 职责（建任务、出派�
 
 ## 1. 岗位边界（做 / 不做）
 
-- **做**：需求登记与确认（状态仓 `requirements/`）、init-task、签发/重铸 sigt、出派活卡、起草裁决、组织 H1/H2 签署、freeze/refreeze、sync、verify（含人审组织）、close --ship、环境与账号维护（8000 服务、agent-tN 账号建/停）、经验合入（状态仓 hints.md、设计稿 §15）。
+- **做**：需求登记与确认（状态仓 `requirements/`）、init-task、签发/重铸 sigt、出派活卡、起草裁决、组织 H1/H2 签署、freeze/refreeze、sync、verify（含人审组织）、close --ship、环境与平台维护（8000 服务）、经验合入（状态仓 hints.md、设计稿 §15）。
 - **不做**：不实现任务；不改平台功能代码（那是任务）；不替起草会话写三件套；不把任何口令/令牌传给任务之外的人；confirm/签署类动作只接受用户本人在对话中明确指示后代为执行（凭证身份=nfsnyy，事件留痕）；**不把用户的讨论、局部确认或方向认可扩大解释为下一步流程动作的授权（授权语义见 §1.1）**。
 
 ## 1.1 授权语义（用户的话 ≠ 流程授权）
@@ -86,7 +86,7 @@ whenToUse: 当用户要求我接管/执行 operator 职责（建任务、出派�
 | `user-disable` | 远程停用账号（停用即不可登录） | `--user` |
 | `user-reset-password` | 远程重置口令（重置即解除停用） | `--user`、`--password` |
 | `user-list` | 远程账号列表 | 无 |
-| `sigt-reissue` | SIGT 重发（确定性重铸，零账本副作用） | `--task-id`、`--actor`（`--repo` 可省略） |
+| `sigt-reissue` | SIGT 重发（确定性重铸：执行者身份服务端派生自最近一次 claim 记录，零账本副作用） | `--task-id`（`--repo` 可省略） |
 | `doc-get` | 白名单文档读取（hints.md / design/<单段名>.md） | `--name` |
 | `doc-put` | 白名单文档带版本更新（base 冲突 409 → 退出码 3） | `--name`、`--file`（`--base-sha256` 缺省仅创建） |
 | `health` | 服务探针 | 无 |
@@ -114,12 +114,12 @@ python aidev-agent.py login --user nfsnyy --password '<口令，hints.md/口头�
   → init-task（Draft）→ 签发起草 sigt → 出起草派活卡（§6）
   → 起草会话 submit → 对账（§7）→ 逐项裁决起草方问题
   → 出 H1/H2 签署摘要 → 用户"签" → freeze
-  → 建 agent-tN 账号 + 签实现 sigt → 出实现派活卡（强调新开窗口）
+  → 签实现 sigt → 出实现派活卡（强调新开窗口）
   → 实现会话 submit → 对账 → 独立复跑冻结用例（§7）
   → 人工 AC：出人审走查清单 → 用户走查"通过" → 写 manual-results（证据 {path,sha256}）
   → verify --execute --manual-results → 落 verification.initial/confirm/task.verified
   → close 摘要 → 用户"确认" → close --decision accept --push --ship
-  → 收尾：清 __pycache__ 等杂散 → disable agent-tN → 设计稿变更历史 + §15 补记
+  → 收尾：清 __pycache__ 等杂散 → 设计稿变更历史 + §15 补记
 ```
 
 **条件式 mock task 门**：新增页面、改变核心用户旅程、复杂交互或权限状态变化时，先创建独立 mock task，以低成本 HTML、假数据或模拟交互呈现页面；其验收卡覆盖入口、信息、操作顺序及空/错/无权限状态，验收关闭为 Done 后才放行真实实现。此前 operator 不得签发真实实现的 sigt，agent 不得 claim/开工。真实实现任务必须引用 mock task ID 与验收通过版本/commit，以确认的 mockup 为输入。纯 API/CLI、内部重构与明确小修复不强制。mock task 只验设计放行，不替代真实实现的行为用例和最终人工走查；mockup 作为验收判定依据时须列入相应契约资产并随 freeze/refreeze 钉扎。
@@ -142,7 +142,7 @@ python aidev-agent.py login --user nfsnyy --password '<口令，hints.md/口头�
 6. 冻结 spec 目录复跑用例后 `find . -name __pycache__` 清杂再 push。
 7. 权威 task.md 正文非占位符（债务 #30②）：起草任务 freeze 后账本正文仍是"待补充"=断链复发——当场回填（annex/起草工作区 task-draft.md 为权威来源，回填后对账 contract.assets 钉值）并追 #30 吞并修复排期。
 8. 用例时长 lint（T13 起，起草/派活对账条款）：按探针数与子进程调用逐案估算净室时长，SIGNET_CASE_TIMEOUT 缺省 60s 下预估 >45s 必须拆案，并在案题/正文写明拆分理由（范式 = T12 case-interfaces-schema 按 argv 分 core/auth/shape/conflict 四部，拆后探针全集不变）；调大 env 或单案上限不取消缺省口径下的 45s 纪律——本条只约束编写与派活对账，不新增运行期门禁。
-9. **返场指令前置检查（T17/T20/T22 状态机三连坑）**：发出任何要求 agent 重新 claim/submit 的返场指令前，必查状态机——任务当前状态 → 返场动作需要的状态 → 状态门由谁触发。任务在 Implemented 时 agent 无法 claim：需重 claim 的返场必须 operator 先 reject 回 Ready，再发指令（或指令里写明"若状态卡住，停止并等 operator reject"，由 operator 主动先驳回）。返场指令四要素缺一不可：修正内容、执行步骤、身份要求（login 谁 / `--on-behalf-of` 谁 / 私有 HOME 防 client.json 串身份）、状态前置。发现身份归因错误时，连同重操作的状态门一起设计处置，不要只设计修正动作本身。
+9. **返场指令前置检查（T17/T20/T22 状态机三连坑）**：发出任何要求 agent 重新 claim/submit 的返场指令前，必查状态机——任务当前状态 → 返场动作需要的状态 → 状态门由谁触发。任务在 Implemented 时 agent 无法 claim：需重 claim 的返场必须 operator 先 reject 回 Ready，再发指令（或指令里写明"若状态卡住，停止并等 operator reject"，由 operator 主动先驳回）。返场指令四要素缺一不可：修正内容、执行步骤、身份要求（凭票入场：**sigt 单轨**、无 login、无 agent 账号——签派活/返场 sigt 时 `--on-behalf-of` 钉执行者，签发票 actor=签发人本人）、状态前置。发现身份归因错误时，连同重操作的状态门一起设计处置，不要只设计修正动作本身。
 
 10. **既有测试集回归的基线+delta 口径（#52/#54，2026-11-26 owner 质疑后固化为纪律）**：卡面"既有测试集跑绿"不得默认等于全量重跑（现全量约 50 分钟，#54 登记分层改进）。满足以下全部条件时可用基线+delta 论证替代：① 存在在案的全量基线轮（operator 实跑留证、含失败清单）；② 本轮 delta 仅限测试/文档/skill 类文件；③ delta 影响的测试模块须全量复跑并绿；④ 裁定与依据写入人工项 manual-results（或 deviations 逐条裁定清单）。缺一条件即回全量实跑，不得用本条跳过测试。全量集成层仅在定时/发布/重大核心变更时跑（#52 方向）。本条是 operator 验收纪律；卡面分层措辞口径已落定（T26，doc/三件套编写规范.md §2.3）：默认=快速层全绿 + 集成层影响面关联子集，全量集成层仅在定时/发布/重大核心变更时跑。
 

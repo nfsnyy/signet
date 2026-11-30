@@ -190,6 +190,15 @@ def require_user_context(request):
     return context
 
 
+ORCHESTRATION_LABEL_PREFIXES = ("agent-", "spec-")
+
+
+def is_orchestration_label(actor):
+    """REQ-10/AC-01：编排账号标签判定（裁决项 §8-4 固化口径=仅 agent-*/spec-* 前缀，
+    t18-orch 等历史编排别名不在禁单）。权威 claim 的人本人授权主体门禁用。"""
+    return isinstance(actor, str) and actor.startswith(ORCHESTRATION_LABEL_PREFIXES)
+
+
 def load_authoritative_task(repository, task_id):
     path = task_path(repository, task_id)
     if not path.is_file():

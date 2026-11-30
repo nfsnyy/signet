@@ -155,7 +155,6 @@ def parser_for(role):
         subparsers.add_parser("user-list")
         sigt_reissue = subparsers.add_parser("sigt-reissue")
         sigt_reissue.add_argument("--task-id", required=True)
-        sigt_reissue.add_argument("--actor", required=True)
         sigt_reissue.add_argument("--repo")
         doc_get = subparsers.add_parser("doc-get")
         doc_get.add_argument("--name", required=True)
@@ -210,6 +209,12 @@ def parser_for(role):
         collab_answer_parser.add_argument("--message-id", required=True)
         collab_answer_parser.add_argument("--action", choices=["accept", "reject", "counter", "escalate", "close"], required=True)
         collab_answer_parser.add_argument("--note")
+        # REQ-10 修正案二：sigt-reissue 与 operator 面同构暴露于 agent CLI（薄客户端
+        # 动词映射；服务端仍只认本人交互登录，sigt/PAT 一律 403 authz.operator_only）。
+        # 执行者身份由服务端按最近一次 task.claimed 记录派生，故无 --actor 参数。
+        agent_sigt_reissue = subparsers.add_parser("sigt-reissue")
+        agent_sigt_reissue.add_argument("--task-id", required=True)
+        agent_sigt_reissue.add_argument("--repo")
     subparsers.add_parser("health")
     log_parser = subparsers.add_parser("log")
     log_parser.add_argument("--repo", required=True)

@@ -72,9 +72,12 @@ class UserPasswordBody(BaseModel):
 
 
 class SigtReissueBody(BaseModel):
-    """T23/REQ-5（EP-05）：SIGT 重发请求体（repo 省略落任务所属项目）。"""
+    """T23/REQ-5（EP-05）+ REQ-10 修正案二：SIGT 重发请求体。
 
-    actor: str
+    repo 省略落任务所属项目；请求体 actor 字段一律不采纳——执行者身份由服务端
+    派生自该任务最近一次 task.claimed 事件的 actor（自由 --actor 取消）。"""
+
+    actor: str | None = None
     repo: str | None = None
 
 

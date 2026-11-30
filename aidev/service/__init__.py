@@ -11,6 +11,7 @@ from .claims import (
     claim_with_sigt,
     collect_expired_leases,
     last_claim_delegate,
+    last_claim_event,
     sigt_repo_field,
 )
 from .evidence import (
@@ -118,6 +119,7 @@ __all__ = [
     "init_repository",
     "init_task",
     "last_claim_delegate",
+    "last_claim_event",
     "load_evidence_limits",
     "materialize_submit_evidence",
     "materialize_submit_evidence_bytes",
