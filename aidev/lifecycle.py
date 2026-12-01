@@ -56,9 +56,18 @@ def persist(repository, changed_tasks, events, extra_paths, message, push):
 
 
 def latest_claim_implementer(repository, task_id):
-    """实现者判定（AC-16）：最近 claim 事件为 sigt 委托接管（无提案号）时取 on_behalf_of
-    （执行 agent 别名），否则取 actor（经典提案流实现者即 claim actor）。"""
-    for event in reversed(read_jsonl(event_path(repository))):
+    """实现者判定（AC-16，T30/#72 修订）：优先取最近一次 task.submitted 归因
+    on_behalf_of（真值）；无 submit 记录或该事件 obo 非真值时回落 claim 归因——
+    最近 claim 事件为 sigt 委托接管（无提案号）时取 on_behalf_of（执行 agent
+    别名），否则取 actor（经典提案流实现者即 claim actor）。"""
+    events = read_jsonl(event_path(repository))
+    for event in reversed(events):
+        if event.get("task_id") == task_id and event.get("event_type") == "task.submitted":
+            submitter = event.get("on_behalf_of")
+            if submitter:
+                return submitter
+            break
+    for event in reversed(events):
         if event.get("task_id") == task_id and event.get("event_type") == "task.claimed":
             if not event.get("proposal_id"):
                 delegate = event.get("on_behalf_of")
