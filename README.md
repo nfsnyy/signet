@@ -26,7 +26,7 @@ python -m aidev.web.server --port 8000 --repo <状态仓路径>   # 显式绑仓
 python -m aidev.web.server --host 127.0.0.1 --port 8000
 ```
 
-- 服务用 `--repo` 启动参数（或 `SIGNET_STATE_REPO` 环境变量）**显式绑定**权威状态仓；请求带显式 `repo`（逻辑 project_id）时尊重请求，否则落到绑定仓。平台仓代码变更后**必须重启服务**才生效。
+- 服务用 `--repo` 启动参数（或 `SIGNET_STATE_REPO` 环境变量）**显式绑定**默认项目（内置项目）的状态仓；已注册的其它项目按**逻辑 project_id** 分流定位——请求带显式 `repo=<project_id>` 时尊重请求，省略时落绑定仓，或按任务 id 在注册表内全局检索（带项目边界）。平台仓代码变更后**必须重启服务**才生效。
 - `SIGNET_PLATFORM_REPO` 与绑定无关：仅供 runner/CLI 定位**被测代码**（平台仓工作副本），服务端不把它当状态仓。
 - 存活探针：`GET /api/health` 返回 `{"status": "ok"}`，公开无鉴权。
 - 除 `/api/health`、`/api/login`、`/guide`、规范/客户端下载等匿名面外，全部 `/api/*` 端点一律要求凭据：无凭据/坏凭据返回 401 JSON。凭据形态三选一：`Authorization: Bearer` 会话令牌、Bearer PAT（`pat-` 前缀）、sigt 能力令牌（任务绑定面）。
@@ -85,9 +85,16 @@ init-task（Draft）→ operator 权威 claim（铸票 sigt）→ 派活卡 → 
 - **agent 动作 = 提案 → sync 验证入库**：agent 写操作只生成 outbox 提案；operator `sync` 校验规格 pin、租约归属与状态前置后事件入库。enhancement 提案受理窗口=登记时任务 In Progress 且 sync 时任务未飞（In Progress/Implemented）。携带凭据的权威 claim 由服务端同步执行（立即生效并签发 sigt），不经 outbox。
 - **工具永不全量 add**：`sync` 等命令只提交已登记提案文件与规定路径，绝不 `git add -A`。
 
+## 多项目（单实例）/ Multi-Project
+
+- **项目页 `/projects`**：项目注册（name + state_repo 账本远程仓 + code_repo 被开发代码仓 + ship 推送凭据）、凭据管理、停用/启用、**顶栏活动项目切换器**（`/projects/{pid}/switch`）。注册与配置**只认本人登录**（页面表单或 `POST /api/projects`）。
+- **定位语义**：显式 `repo=<project_id>` 直达该项目；省略 repo 时先活动/绑定仓，再按任务 id 检索注册表内服务端克隆。项目边界恒生效：PAT 仅限其绑定项目（跨项目 403 `authz.project_denied`），停用项目一律 409 `project.disabled`。
+- **服务端持有**：注册表 `~/.signet/projects.json` + 每项目状态仓克隆 `~/.signet/clones/` + code 凭据（GIT_ASKPASS 衍生，fail-closed）。
+- `init-repository` 是低层建账本动词（T0 期语义）；新项目的正路是项目页注册。
+
 ## 适用范围与威胁模型
 
-- **适用范围**：单人 operator 的本地信任域——同一台机器上，operator 与若干 agent 协作完成开发任务；多项目=多状态仓实例（不同端口各绑一仓）。
+- **适用范围**：单人 operator 的本地信任域——同一台机器上，operator 与若干 agent 协作完成开发任务；**多项目=单实例注册表分流**（见下节），不限端口数。
 - **身份与授权**：登录账号签发会话令牌与 PAT，sigt 以 HMAC 绑定任务与 actor，事件归因以凭据身份为准；签名伪造或篡改 401，越权 403。
 - **不防恶意本机用户**：协议防误操作、凭据伪造与流程绕过；拿到 `~/.signet/` 与本机账号口令的本机用户等同于该用户本人。接入网络或多人共用前，需叠加 HTTPS 反向代理与更细粒度权限（PAT scope 已是第一步）。
 

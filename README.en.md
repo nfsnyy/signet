@@ -26,7 +26,7 @@ python -m aidev.web.server --port 8000 --repo <state-repo-path>   # explicit rep
 python -m aidev.web.server --host 127.0.0.1 --port 8000
 ```
 
-- The service binds the authoritative state repo explicitly via `--repo` (or `SIGNET_STATE_REPO`); requests carrying an explicit `repo` (logical project_id) take precedence, otherwise the bound repo is used. **Restart the service after any platform code change** — code loads at startup only.
+- The service binds the **default project** (the builtin one) via `--repo` (or `SIGNET_STATE_REPO`); other registered projects are resolved by **logical project_id** — an explicit `repo=<project_id>` in the request takes precedence, omission falls to the bound repo, and a task id can also be looked up across the registry (project boundaries enforced). **Restart the service after any platform code change** — code loads at startup only.
 - `SIGNET_PLATFORM_REPO` is unrelated to binding: it only helps the runner/CLI locate the **code under test** (platform repo working copy); the server never treats it as the state repo.
 - Liveness probe: `GET /api/health` returns `{"status": "ok"}`, anonymous.
 - Except anonymous surfaces (`/api/health`, `/api/login`, `/guide`, norms/client download), all `/api/*` endpoints require credentials — missing/bad credentials get a 401 JSON. Three credential forms: `Authorization: Bearer` session token, Bearer PAT (`pat-` prefix), or a sigt capability token (task-scoped).
@@ -85,9 +85,16 @@ init-task (Draft) → operator authoritative claim (mints sigt) → dispatch car
 - **Agent action = proposal → sync verification**: agent writes only create outbox proposals; operator `sync` validates spec pins, lease ownership and state preconditions before ledger events. Enhancement acceptance window: task In Progress at registration and not flown at sync (In Progress/Implemented). Credential-bearing authoritative claims execute synchronously server-side (immediate effect + sigt issuance), bypassing outbox.
 - **Never bulk-add**: `sync` and friends commit only registered proposal files and declared paths — never `git add -A`.
 
+## Multi-Project (Single Instance)
+
+- **The `/projects` page**: project registration (name + state_repo ledger remote + code_repo under development + ship-push credentials), credential management, disable/enable, and a **top-bar active-project switcher** (`/projects/{pid}/switch`). Registration and configuration accept **only the logged-in human** (page form or `POST /api/projects`).
+- **Resolution semantics**: an explicit `repo=<project_id>` targets that project; omission tries the active/bound repo first, then searches the server-side clones by task id. Project boundaries always apply: a PAT is limited to its bound project (cross-project 403 `authz.project_denied`); a disabled project rejects everything with 409 `project.disabled`.
+- **Server-side holdings**: registry at `~/.signet/projects.json` + per-project state-repo clones in `~/.signet/clones/` + code credentials (GIT_ASKPASS-derived, fail-closed).
+- `init-repository` is the low-level ledger-creation verb (T0-era semantics); the standard path for a new project is registration on the projects page.
+
 ## Scope & Threat Model
 
-- **Scope**: a single-operator local trust domain — one machine, an operator plus several agents; multiple projects = multiple state-repo instances (one port-bound server each).
+- **Scope**: a single-operator local trust domain — one machine, an operator plus several agents; **multiple projects = one instance with registry-based routing** (see below), not one server per port.
 - **Identity & authorization**: accounts issue session tokens and PATs; sigts bind task and actor via HMAC; the event chain attributes by credential identity; forged/tampered signatures 401, overreach 403.
 - **Not hostile-local-user resistant**: the protocol guards against misuse, credential forgery and process bypass; a local user with `~/.signet/` and an account password *is* that user. Before network exposure or multi-user sharing, add an HTTPS reverse proxy and finer-grained permissions (PAT scopes are the first step).
 
