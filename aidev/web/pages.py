@@ -292,7 +292,7 @@ def _render_document(markdown):
 
 def render_guide():
     """接入指南（REQ-3/AC-03）：匿名可读——获取薄客户端 / 获取 skill / 放置到本机 skills 目录 /
-    登录并开启 session / 凭任务令牌领取任务；T8 骨架（topbar/h1+muted/无 JS），
+    按角色取得凭据（operator 登录 / agent 凭票零登录）/ 凭任务令牌领取任务；T8 骨架（topbar/h1+muted/无 JS），
     获取动作一律经 API，无本地路径指引（AC-10 渠道红线）。"""
     body = (
         "<h1>接入指南</h1>"
@@ -309,9 +309,10 @@ def render_guide():
         "<div class=\"card\"><h2>放置到本机 coder agent 的 skills 目录</h2>"
         "<p>kimi-code：将下载的 SKILL.md 存至本机 <code>~/.kimi-code/skills/aidev-agent/SKILL.md</code>"
         "（<code>~</code> 为用户主目录，目录不存在就新建）；其它 coder agent 放入其各自的 skills 目录即可。</p></div>"
-        "<div class=\"card\"><h2>第二步：登录并开启 session</h2>"
-        "<p>账号由 operator 开通：浏览器经 <a href=\"/login\">/login</a> 登录进工作面；"
-        "CLI 侧用 login 动词写入本机令牌。</p></div>"
+        "<div class=\"card\"><h2>第二步：按角色取得凭据</h2>"
+        "<p>operator：账号由 operator 开通——浏览器经 <a href=\"/login\">/login</a> 登录进工作面"
+        "（或 CLI login 动词）拿到本机令牌；agent：凭票零登录——从 operator 领到任务 sigt 后"
+        "执行 <code>claim --handoff</code>，无需 login、无需账号（详见 SKILL.md 凭票零登录节）。</p></div>"
         "<div class=\"card\"><h2>第三步：凭任务令牌领取任务</h2>"
         "<p>从 operator 领到任务 sigt 后执行 <code>claim --handoff</code>——任务包自带 skill"
         "（工作区落地 <code>.signet-skill.md</code>）与材料清单（skill / 需求正文 / 验收卡 / "

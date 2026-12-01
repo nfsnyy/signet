@@ -91,6 +91,10 @@ class OperatorSkillDriftTests(unittest.TestCase):
         # T31/#68① 防漂移锚：需求动词显式钉 repo=project_id 提示（并入既有用例）。
         for token in ("需求动词", "活动项目"):
             self.assertIn(token, self.body)
+        # T32/#76 防漂移锚：需求关账仪仗动词 + 结算门 + 组卡/收官检查条目
+        # （并入既有用例——方法计数钉 13，新增方法会破钉扎计数）。
+        for token in ("requirement-closeout", "需求关账检查", "条目覆盖率"):
+            self.assertIn(token, self.body)
 
     def test_sigt_machinery_documented(self):
         for token in ("/claims", "mint_sigt", "handoff_token", "单行勿折行"):
@@ -108,6 +112,9 @@ class OperatorSkillDriftTests(unittest.TestCase):
         self.assertIn("sigt 单轨", self.doc_face)
         # T31/#73/#75 防漂移锚：人审账号面规划 + $(cat) 命令替换形态（并入既有用例）。
         for token in ("人审账号面规划", "$(cat"):
+            self.assertIn(token, self.doc_face)
+        # T32/#76 防漂移锚：command-templates 需求关账模板节在场（并入既有用例）。
+        for token in ("requirement-closeout", "requirement.not_closable"):
             self.assertIn(token, self.doc_face)
 
     def test_reconcile_checklist_documented(self):

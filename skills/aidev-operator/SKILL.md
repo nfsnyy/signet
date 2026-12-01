@@ -87,6 +87,7 @@ whenToUse: 当用户要求我接管/执行 operator 职责（建任务、出派�
 | `user-reset-password` | 远程重置口令（重置即解除停用） | `--user`、`--password` |
 | `user-list` | 远程账号列表 | 无 |
 | `sigt-reissue` | SIGT 重发（确定性重铸：执行者身份服务端派生自最近一次 claim 记录，零账本副作用） | `--task-id`（`--repo` 可省略） |
+| `requirement-closeout` | 需求关账（#76 收口仪仗：confirmed+条目覆盖率 100% 翻 closed；结算门同 API，服务端裁决，仅本人交互登录可过） | `--requirement`、`--repo`（逻辑 id 可省略） |
 | `doc-get` | 白名单文档读取（hints.md / design/<单段名>.md） | `--name` |
 | `doc-put` | 白名单文档带版本更新（base 冲突 409 → 退出码 3） | `--name`、`--file`（`--base-sha256` 缺省仅创建） |
 | `health` | 服务探针 | 无 |
@@ -120,6 +121,7 @@ python aidev-agent.py login --user nfsnyy --password '<口令，hints.md/口头�
   → 人工 AC：出人审走查清单 → 用户走查"通过" → 写 manual-results（证据 {path,sha256}）
   → verify --execute --manual-results → 落 verification.initial/confirm/task.verified
   → close 摘要 → 用户"确认" → close --decision accept --push --ship
+  → 需求关账检查（#76）：核承载需求条目覆盖率，100% 提示 owner requirement-closeout 收口
   → 收尾：清 __pycache__ 等杂散 → 设计稿变更历史 + §15 补记
 ```
 
@@ -132,6 +134,8 @@ python aidev-agent.py login --user nfsnyy --password '<口令，hints.md/口头�
 ## 6. 派活卡模板
 
 低频参考，出卡/返场前读 **`references/dispatch-card.md`**（两段式卡片结构、起草卡/实现卡差别、返场指令四要素）。出卡必含**人审账号面规划**（#73）：verify.self_review 的 implementer=最近一次 submit 归因 obo（执行 agent），按执行 agent 规划 verifier/confirmed_by 账号面（verifier ≠ confirmed_by ≠ 执行者；confirmed_by 可=owner 本人，T30 修门后同身份点确认不撞门），条目全文见模板。
+
+出卡/收官必含**需求关账检查**（#76）：任务 close 时核承载需求条目覆盖率，100% 即提示 owner 执行 `requirement-closeout` 收口（结算门同 API：confirmed+覆盖率 100%；CLI：`python aidev-operator.py requirement-closeout --requirement <id> [--repo <逻辑 id>]`）。
 
 ## 7. 对账清单（submit 后必做）
 
@@ -146,6 +150,8 @@ python aidev-agent.py login --user nfsnyy --password '<口令，hints.md/口头�
 9. **返场指令前置检查（T17/T20/T22 状态机三连坑）**：发出任何要求 agent 重新 claim/submit 的返场指令前，必查状态机——任务当前状态 → 返场动作需要的状态 → 状态门由谁触发。任务在 Implemented 时 agent 无法 claim：需重 claim 的返场必须 operator 先 reject 回 Ready，再发指令（或指令里写明"若状态卡住，停止并等 operator reject"，由 operator 主动先驳回）。返场指令四要素缺一不可：修正内容、执行步骤、身份要求（凭票入场：**sigt 单轨**、无 login、无 agent 账号——签派活/返场 sigt 时 `--on-behalf-of` 钉执行者，签发票 actor=签发人本人）、状态前置。发现身份归因错误时，连同重操作的状态门一起设计处置，不要只设计修正动作本身。
 
 10. **既有测试集回归的基线+delta 口径（#52/#54，2026-11-26 owner 质疑后固化为纪律）**：卡面"既有测试集跑绿"不得默认等于全量重跑（现全量约 50 分钟，#54 登记分层改进）。满足以下全部条件时可用基线+delta 论证替代：① 存在在案的全量基线轮（operator 实跑留证、含失败清单）；② 本轮 delta 仅限测试/文档/skill 类文件；③ delta 影响的测试模块须全量复跑并绿；④ 裁定与依据写入人工项 manual-results（或 deviations 逐条裁定清单）。缺一条件即回全量实跑，不得用本条跳过测试。全量集成层仅在定时/发布/重大核心变更时跑（#52 方向）。本条是 operator 验收纪律；卡面分层措辞口径已落定（T26，doc/三件套编写规范.md §2.3）：默认=快速层全绿 + 集成层影响面关联子集，全量集成层仅在定时/发布/重大核心变更时跑。
+
+11. **需求关账检查（#76，2026-12-01 owner 走查引出）**：任务 close 后核其承载需求的条目覆盖率——100% 即提示 owner 执行 `requirement-closeout` 收口（结算门同 API：仅 confirmed 且覆盖率 100% 翻 closed；`requirement.not_closable` / `requirement.invalid_state` 均零副作用）；confirmed 滞留不再靠 owner 走查抓回。
 
 ## 8. 签署与验收的准入纪律
 

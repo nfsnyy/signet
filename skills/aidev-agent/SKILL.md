@@ -45,7 +45,7 @@ whenToUse: 当任务位于 aidev 工作区（目录里含 task.md、AGENTS.md、
 
 - `log`/`status` 的 `--repo` 口径：传逻辑 project_id 或省略（省略=服务端绑定存储）；文件系统路径形态服务端一律 400 `repo.invalid_identifier`。
 
-operator 面动词（`init-repository/init-task/freeze/refreeze/sync/verify/reject/close/ship/void/adjudicate/veto/inbox/login/user-create/user-disable/user-reset-password/user-list/doc-get/doc-put`）**不是你用的**，不要尝试调用。
+operator 面动词（`init-repository/init-task/freeze/refreeze/sync/verify/reject/close/ship/void/adjudicate/veto/inbox/login/user-create/user-disable/user-reset-password/user-list/doc-get/doc-put/requirement-closeout`）**不是你用的**，不要尝试调用。
 
 ## 1.1 凭票零登录（REQ-10 起）
 
@@ -56,7 +56,7 @@ operator 面动词（`init-repository/init-task/freeze/refreeze/sync/verify/reje
 
 ## 1.2 handoff 令牌会话启动（claim --handoff）
 
-- 从 operator 拿到 sigt 后（凭票零登录：**无任何先登录步骤**），入场第一步：`python <平台路径>\aidev-agent.py claim --handoff <sigt> --workspace <工作区目录>`。CLI 先在**本地预检**验签（复算 HMAC，不发任何请求；坏令牌在指向死端口时也会被拒绝），通过后向服务端幂等接管任务，并把完整任务包落地工作区：`task.md`、`AGENTS.md`、`contract/` 三件套与全部资产（逐项校验 sha256）、`.signet-token`、状态仓根 `hints.md`（有则注入）。
+- 从 operator 拿到 sigt 后（凭票零登录：**无任何先登录步骤**），入场第一步：`python <平台路径>\aidev-agent.py claim --handoff <sigt> --workspace <工作区目录>`。`--handoff` 与 `handoff-inspect` 的令牌参数支持 `@<文件>` 间接读取（剥首尾空白，与传本体等价；文件缺失/不可读报 `sigt.file_missing` exit 2）——派活卡 `$(cat …)` 与 `@文件` 两种形态皆可（#75-CLI，T32）。CLI 先在**本地预检**验签（复算 HMAC，不发任何请求；坏令牌在指向死端口时也会被拒绝），通过后向服务端幂等接管任务，并把完整任务包落地工作区：`task.md`、`AGENTS.md`、`contract/` 三件套与全部资产（逐项校验 sha256）、`.signet-token`、状态仓根 `hints.md`（有则注入）。
 - **工作区自动附带**：含 `.signet-token` 的工作区执行 `status` / `submit` 等动词时，CLI 自动以 sigt 附带（无需 `--handoff`、`--actor`）；`submit` 走服务端直回流，状态立即 Implemented。每轮循环先 `status`；被拒或状态与预期不符时先 `log` 读事件链再决定。
 - **重 claim（幂等续作）**：同 actor 持 sigt 重跑 claim = 接管 + 续期（`lease.renewed` 事件、`expires_at` 顺延 24h）；换 actor 必须先由 operator 释放租约，令牌不会越权接管他人租约。
 - **返场**：reject 后若工作区投影未刷新、提案 stale（`proposal.stale` / `proposal.spec_pin_mismatch`），处置 = 请 operator sync 后重 claim；不得手改 `task.md` 强推。

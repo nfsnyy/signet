@@ -46,4 +46,8 @@ python aidev-operator.py close --task-id <id> --decision accept \
 
 注（#72 修门退役说明，2026-12-01 T30 起）：verify.self_review 的 implementer 判定=优先取最近一次 submit 归因 obo（执行者）——owner 以同身份点确认不再撞门，`--confirmed-by nfsnyy-c` 过渡纪律退役（历史参照）；confirmed_by 仍不得等于执行者（submit obo）与 verifier。
 
+## requirement-closeout（需求关账）
+
+需求收口（#76）：`python aidev-operator.py requirement-closeout --requirement <id> [--repo <逻辑 project_id>]`——结算门同 API：仅 confirmed 且条目覆盖率 100% 翻 closed（不足→`requirement.not_closable`，非 confirmed→`requirement.invalid_state`，均零副作用）；仅本人交互登录可过（sigt/PAT 一律 403 `authz.session_required`）。任务 close 时核承载需求覆盖率，100% 即提示 owner 执行本动词。
+
 注意：verify --execute 服务端净室跑全部冻结案可能数分钟，CLI 默认超时 60s——大任务先 `export SIGNET_REQUEST_TIMEOUT=600`（T22 教训）。

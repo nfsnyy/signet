@@ -32,13 +32,31 @@ from .local_verify import run_local_verify
 from .projection import handoff_claim, land_projection, pull_package
 from .requests import build_request
 
+# #64（T32）：双角色共享动词表——同一动词一处声明、两角色合并注册；后续共享
+# 动词（login/sigt-reissue/health/log 及新增）只动本表，不再双分支同步。
+SHARED_VERBS = {
+    "login": (("user", {"required": True}), ("password", {"required": True})),
+    "sigt-reissue": (("task-id", {"required": True}), ("repo", {})),
+    "health": (),
+    "log": (("repo", {"required": True}), ("task-id", {"required": True})),
+}
+
+
+def _register_shared_verbs(subparsers):
+    """#64：按 SHARED_VERBS 声明为两角色合并注册同一 subparser 形貌（参数面
+    与现行双分支定义一致；行为等价锚=双 CLI --help 动词集钉值 + sigt-reissue
+    硬拒 --actor + T28 冻结案探针 6 复跑〔AC-01〕）。"""
+    for verb, options in SHARED_VERBS.items():
+        parser = subparsers.add_parser(verb)
+        for name, kwargs in options:
+            parser.add_argument(f"--{name}", **kwargs)
+
+
 def parser_for(role):
     parser = argparse.ArgumentParser(prog=f"aidev-{role}")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    _register_shared_verbs(subparsers)
     if role == "operator":
-        login = subparsers.add_parser("login")
-        login.add_argument("--user", required=True)
-        login.add_argument("--password", required=True)
         repository = subparsers.add_parser("init-repository")
         repository.add_argument("--repo")
         repository.add_argument("--actor", required=True)
@@ -153,19 +171,18 @@ def parser_for(role):
         user_reset.add_argument("--user", required=True)
         user_reset.add_argument("--password", required=True)
         subparsers.add_parser("user-list")
-        sigt_reissue = subparsers.add_parser("sigt-reissue")
-        sigt_reissue.add_argument("--task-id", required=True)
-        sigt_reissue.add_argument("--repo")
         doc_get = subparsers.add_parser("doc-get")
         doc_get.add_argument("--name", required=True)
         doc_put = subparsers.add_parser("doc-put")
         doc_put.add_argument("--name", required=True)
         doc_put.add_argument("--file", required=True)
         doc_put.add_argument("--base-sha256")
+        # #76（T32）：operator 需求关账仪仗——结算门同 API（confirmed+条目
+        # 覆盖率 100% 翻 closed，服务端裁决，仅本人交互登录可过）。
+        requirement_closeout = subparsers.add_parser("requirement-closeout")
+        requirement_closeout.add_argument("--requirement", required=True)
+        requirement_closeout.add_argument("--repo")
     else:
-        agent_login = subparsers.add_parser("login")
-        agent_login.add_argument("--user", required=True)
-        agent_login.add_argument("--password", required=True)
         inspect_parser = subparsers.add_parser("handoff-inspect")
         inspect_parser.add_argument("token")
         claim_parser = subparsers.add_parser("claim")
@@ -209,16 +226,10 @@ def parser_for(role):
         collab_answer_parser.add_argument("--message-id", required=True)
         collab_answer_parser.add_argument("--action", choices=["accept", "reject", "counter", "escalate", "close"], required=True)
         collab_answer_parser.add_argument("--note")
-        # REQ-10 修正案二：sigt-reissue 与 operator 面同构暴露于 agent CLI（薄客户端
-        # 动词映射；服务端仍只认本人交互登录，sigt/PAT 一律 403 authz.operator_only）。
-        # 执行者身份由服务端按最近一次 task.claimed 记录派生，故无 --actor 参数。
-        agent_sigt_reissue = subparsers.add_parser("sigt-reissue")
-        agent_sigt_reissue.add_argument("--task-id", required=True)
-        agent_sigt_reissue.add_argument("--repo")
-    subparsers.add_parser("health")
-    log_parser = subparsers.add_parser("log")
-    log_parser.add_argument("--repo", required=True)
-    log_parser.add_argument("--task-id", required=True)
+        # REQ-10 修正案二：sigt-reissue 与 operator 面同构暴露于 agent CLI——
+        # #64 起由 SHARED_VERBS 合并注册；服务端仍只认本人交互登录，sigt/PAT 一律
+        # 403 authz.operator_only；执行者身份由服务端按最近一次 task.claimed 记录
+        # 派生，故无 --actor 参数。
     return parser
 
 def land_after_success(role, arguments, payload, base_url, token):
@@ -344,6 +355,19 @@ def ensure_api_compatible():
     ))
     return 4
 
+def _resolve_at_file(value):
+    """#75（T32）：@文件间接读取——claim --handoff / handoff-inspect 的令牌参数
+    前缀 @ 表示从文件读取（剥首尾空白，兼容无尾换行与 $(cat) 带尾换行两种落盘
+    形态）；文件缺失/不可读给清晰客户端错误（sigt.file_missing），不得当令牌解析。"""
+    if not (isinstance(value, str) and value.startswith("@")):
+        return value
+    path = Path(value[1:])
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError as error:
+        raise ClientInputError("sigt.file_missing", f"handoff 令牌文件不存在或不可读: {path}") from error
+
+
 def run(role, argv=None):
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -353,12 +377,20 @@ def run(role, argv=None):
     parser = parser_for(role)
     arguments = parser.parse_args(argv)
     if arguments.command == "handoff-inspect":
-        return inspect_handoff(arguments.token)
+        try:
+            token = _resolve_at_file(arguments.token)
+        except ClientInputError as error:
+            return emit_error(error.code, error.message, error.details, error.exit_code)
+        return inspect_handoff(token)
     if arguments.command == "login":
         incompatible = ensure_api_compatible()
         if incompatible is not None:
             return incompatible
     if role == "agent" and arguments.command == "claim" and getattr(arguments, "handoff", None):
+        try:
+            arguments.handoff = _resolve_at_file(arguments.handoff)
+        except ClientInputError as error:
+            return emit_error(error.code, error.message, error.details, error.exit_code)
         return handoff_claim(arguments)
     if role == "operator" and arguments.command == "verify" and getattr(arguments, "execute", False):
         # T24/REQ-6（AC-01）：verify --execute 语义迁移为 operator 本机执行+上传

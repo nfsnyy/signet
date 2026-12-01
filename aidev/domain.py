@@ -307,22 +307,29 @@ def apply_block(proposal, metadata):
 
 
 def apply_enhancement(proposal, metadata):
-    if metadata.get("state") != "In Progress":
-        return None, rejection(proposal, metadata, "enhancement.invalid_state", "authoritative task is not In Progress")
-    code, message = base_is_current(proposal, metadata)
-    if code:
-        return None, rejection(proposal, metadata, code, message)
+    # #74（T32）：sync 校验提案 base 态（登记时钉死的在飞窗口）而非权威现态——
+    # 窗口内登记、submit 后补 sync 的提案不再撞 enhancement.invalid_state（T25/T30
+    # 连续五轮实证债务）。防滥用边界（提案对准在飞窗口语义不回退）：base.state
+    # 必须为 In Progress（登记门已验权威态+活跃租约+执行者匹配），且权威现态
+    # 只能是在飞（In Progress）或经 submit 前向推进的 Implemented——Ready/Draft/
+    # Blocked/Void/Done 等未飞或旁路态一律拒收。spec_pin/updated_at 现态对账对
+    # enhancement 退役（登记时已校验一次，提案内容不依赖规格版本）。
+    base_state = proposal.get("base", {}).get("state")
+    if not (base_state == "In Progress" and metadata.get("state") in ("In Progress", "Implemented")):
+        return None, rejection(proposal, metadata, "enhancement.invalid_state",
+                               "proposal is not aligned to an in-flight window of this task")
     title = proposal.get("parameters", {}).get("title")
     details = proposal.get("parameters", {}).get("details")
     if not title or not details:
         return None, rejection(proposal, metadata, "enhancement.invalid_payload", "title and details are required")
+    state_now = metadata.get("state")
     event = make_event(
         "enhancement.recorded",
         proposal["task_id"],
         proposal["actor"],
         proposal["on_behalf_of"],
-        "In Progress",
-        "In Progress",
+        state_now,
+        state_now,
         proposal_id=proposal["proposal_id"],
         payload={"title": title, "details": details},
         entrypoint="agent",

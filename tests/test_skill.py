@@ -153,6 +153,9 @@ class SkillDriftTests(unittest.TestCase):
             self.assertIn(token, self.body)
         self.assertNotIn("覆盖请求体中的", self.body)
         self.assertNotIn("填任务 owner", self.body)
+        # T32/#75-CLI 防漂移锚：@文件间接读取（并入既有用例——方法计数钉 10）。
+        for token in ("@<文件>", "sigt.file_missing"):
+            self.assertIn(token, self.body)
 
 
 if __name__ == "__main__":

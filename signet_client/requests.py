@@ -244,6 +244,14 @@ def build_request(role, arguments, sigt_payload=None):
         # 客户端不再携带 actor（自由 --actor 已移除）。
         fields = present({"repo": getattr(arguments, "repo", None)})
         return "POST", f"/api/tasks/{arguments.task_id}/sigt", fields, None
+    if command == "requirement-closeout":
+        # #76（T32）：需求关账——结算门同 API（confirmed+条目覆盖率 100%），
+        # 仅本人交互登录可过（服务端 403 裁决）。
+        query = urllib.parse.urlencode(present({"repo": arguments.repo}))
+        path = f"/api/requirements/{urllib.parse.quote(arguments.requirement, safe='')}/closeout"
+        if query:
+            path = f"{path}?{query}"
+        return "POST", path, None, None
     if command == "doc-get":
         return "GET", f"/api/docs/{urllib.parse.quote(arguments.name, safe='/')}", None, None
     if command == "doc-put":
