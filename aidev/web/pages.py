@@ -291,13 +291,17 @@ def _render_document(markdown):
 
 
 def render_guide():
-    """接入指南（REQ-3/AC-03）：匿名可读——获取 skill / 放置到本机 skills 目录 /
+    """接入指南（REQ-3/AC-03）：匿名可读——获取薄客户端 / 获取 skill / 放置到本机 skills 目录 /
     登录并开启 session / 凭任务令牌领取任务；T8 骨架（topbar/h1+muted/无 JS），
     获取动作一律经 API，无本地路径指引（AC-10 渠道红线）。"""
     body = (
         "<h1>接入指南</h1>"
-        "<p class=\"muted\">首次接入 signet 平台：三步拿到 skill 并开工；"
+        "<p class=\"muted\">首次接入 signet 平台：先取薄客户端，再三步拿到 skill 并开工；"
         "获取动作一律经平台 API，无需任何本机先验文件。</p>"
+        "<div class=\"card\"><h2>第零步：获取薄客户端</h2>"
+        "<p>下载 <a href=\"/api/client/download\" download>signet-client zip（GET /api/client/download）</a>"
+        "——匿名可达的版本化薄客户端包（双角色 CLI 入口 + 公共客户端模块 + 空 workspaces 骨架）；"
+        "解压到本机任意目录，设环境变量 <code>SIGNET_BASE_URL</code> 指向平台地址即可使用。</p></div>"
         "<div class=\"card\"><h2>第一步：获取 skill</h2>"
         "<p>下载 <a href=\"/api/skill\" download=\"SKILL.md\">SKILL.md（GET /api/skill）</a>"
         "：平台唯一事实源的当前"

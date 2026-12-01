@@ -104,6 +104,7 @@ python aidev-agent.py login --user nfsnyy --password '<口令，hints.md/口头�
 
 - Git Bash 环境变量路径一律 `C:/` 形态（`/c/...` 静默失效）。
 - **远程就绪（api-remote-ready 已落地）**：`--repo` 只接受 **repo 逻辑 id**（绑定仓 project.json 的 project_id）或省略——省略一律落服务端绑定存储（SIGNET_STATE_REPO）；文件系统路径形态（盘符/POSIX 绝对/相对）一律 400 `repo.invalid_identifier`，未知逻辑 id 404 `repo.not_found`。CLI 与服务可跨机部署，不依赖共享文件系统。三件套与资产经内容上传（freeze/refreeze/veto-propose 随件携带 `card_sha256`/`contract_sha256`/`mapping_sha256` 摘要 + `[{"path","sha256"}]` 资产清单，服务端逐件校验，不符即 `c3.content_hash_mismatch`）；`--workspace` 自此纯客户端本地使用、不出网——投影由 CLI 在动词成功后经任务包读面拉取自行落盘，服务端零写 client 工作区。
+- **需求动词显式钉 repo=project_id**（#68①）：需求 create/update/submit/confirm 不带 repo 时落会话活动项目（缺省=内置绑定仓）——多项目/净室旅程静默写错项目、req 对账断链；一律显式钉 `repo=<逻辑 project_id>`。
 - 8000 常驻服务：`SIGNET_STATE_REPO=<状态仓> SIGNET_PLATFORM_REPO=<平台仓> python -m aidev.web.server --port 8000`（后台）。**平台仓代码变更后必须重启才生效**；服务重启不动账本。**close --ship 后必须重启 8000 簿记服务**（仪式化防版本漂移；若 ship 前后平台仓代码内容零变更——如交付面未变的返场回合——可豁免并在 close 摘要注明）。verify/freeze/refreeze 等验收类动词执行前，先探针确认被测实例代码版本不早于本轮首个平台改动（stale-service 三连事故教训，根治=债务 #42 服务版本自检）。
 - commit 身份：`-c user.name='nfsnyy' -c user.email='nfsnyy@signet.local'`；签名约定：H1/H2 双签 nfsnyy（用户对话中明确"签"后代为执行）。
 
@@ -130,7 +131,7 @@ python aidev-agent.py login --user nfsnyy --password '<口令，hints.md/口头�
 
 ## 6. 派活卡模板
 
-低频参考，出卡/返场前读 **`references/dispatch-card.md`**（两段式卡片结构、起草卡/实现卡差别、返场指令四要素）。
+低频参考，出卡/返场前读 **`references/dispatch-card.md`**（两段式卡片结构、起草卡/实现卡差别、返场指令四要素）。出卡必含**人审账号面规划**（#73）：verify.self_review 的 implementer=最近一次 submit 归因 obo（执行 agent），按执行 agent 规划 verifier/confirmed_by 账号面（verifier ≠ confirmed_by ≠ 执行者；confirmed_by 可=owner 本人，T30 修门后同身份点确认不撞门），条目全文见模板。
 
 ## 7. 对账清单（submit 后必做）
 

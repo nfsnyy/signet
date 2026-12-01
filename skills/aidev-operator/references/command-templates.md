@@ -2,22 +2,22 @@
 
 > 本文件由 SKILL.md §5 外置。冻结/验收/入库动手前读对应小节；环境约定（env 变量、登录）见 SKILL.md §3。
 
-## 签发 sigt
+## 签发 sigt（首派 = 权威 claim 即铸票）
 
-编排式 claim，任务转 In Progress；返回 handoff_token，第一时间存工作区 `.sigt-*.txt`。
+权威 claim 与铸票同一动作（REQ-10）：请求体身份键为 `on_behalf_of`（钉执行者标签）；`actor` 由凭据身份决定，请求体不采纳。全新 Draft 任务零 claim 记录时 `sigt-reissue` 409——**首派必须走本路径**（2026-11-30 T25 首派实测成案）。编排式 claim 任务转 In Progress；响应 `handoff_token` 即派活 sigt——第一时间**二进制落盘、无尾换行**存 `workspaces/<任务>/.sigt-<执行者>.txt`，并以 `handoff-inspect "$(cat <文件>)"` 端到端实测后再发卡（卡面只写文件路径，禁止出现令牌本体）。
 
 ```bash
 curl -s -X POST "http://127.0.0.1:8000/api/tasks/<task_id>/claims" \
-  -H "Authorization: Bearer <nfsnyy 令牌>" -H "Content-Type: application/json" -d '{"actor":"nfsnyy"}'
+  -H "Authorization: Bearer <nfsnyy 令牌>" -H "Content-Type: application/json" -d '{"on_behalf_of":"<执行者标签>"}'
 ```
 
 ## sigt 重铸
 
-mint_sigt 确定性——令牌丢失/损坏/折行时内容不变重发。
+首选 CLI：`python aidev-operator.py sigt-reissue --task-id <id> [--repo <逻辑 project_id>]`——执行者身份由服务端派生自最近一次 claim 记录（无 `--actor`；更换执行者走 claim 委托转交通道）。mint_sigt 确定性——令牌丢失/损坏/折行时内容不变重发；**第三参为逻辑 project_id**（签发口径已漂移，状态仓路径形态退役）：
 
 ```bash
-python -c "from aidev.gitrepo import ensure_repository; from aidev.authn import mint_sigt; \
-print(mint_sigt('<task_id>','nfsnyy',str(ensure_repository('<状态仓>'))))"
+python -c "from aidev.authn import mint_sigt; \
+print(mint_sigt('<task_id>','nfsnyy','<逻辑 project_id>'))"
 ```
 
 ## freeze（内容上传）
@@ -43,5 +43,7 @@ python aidev-operator.py verify --task-id <id> --execute \
 python aidev-operator.py close --task-id <id> --decision accept \
   --actor nfsnyy --reason '...' --push --ship   # ship 需 SIGNET_PLATFORM_REPO
 ```
+
+注（#72 修门退役说明，2026-12-01 T30 起）：verify.self_review 的 implementer 判定=优先取最近一次 submit 归因 obo（执行者）——owner 以同身份点确认不再撞门，`--confirmed-by nfsnyy-c` 过渡纪律退役（历史参照）；confirmed_by 仍不得等于执行者（submit obo）与 verifier。
 
 注意：verify --execute 服务端净室跑全部冻结案可能数分钟，CLI 默认超时 60s——大任务先 `export SIGNET_REQUEST_TIMEOUT=600`（T22 教训）。

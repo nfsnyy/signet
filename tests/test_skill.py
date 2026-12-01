@@ -147,6 +147,12 @@ class SkillDriftTests(unittest.TestCase):
         # 原 handoff 三锚不回退。
         for token in ("--handoff", ".signet-token", "lease.renewed", "凭票零登录"):
             self.assertIn(token, self.body)
+        # T31/#68②/#70 防漂移锚：归因措辞（缺省回落登录缓存身份、显式传执行者标签）
+        # 与 log/status --repo 口径（并入既有用例——方法计数钉 10，新增方法会破钉扎计数）。
+        for token in ("缺省回落", "登录缓存身份", "显式传", "逻辑 project_id"):
+            self.assertIn(token, self.body)
+        self.assertNotIn("覆盖请求体中的", self.body)
+        self.assertNotIn("填任务 owner", self.body)
 
 
 if __name__ == "__main__":

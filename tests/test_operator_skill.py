@@ -88,16 +88,27 @@ class OperatorSkillDriftTests(unittest.TestCase):
     def test_ceremony_commands_documented(self):
         for token in ("--h1-actor", "--manual-results", "--on-behalf-of", "close --decision accept", "refreeze"):
             self.assertIn(token, self.body)
+        # T31/#68① 防漂移锚：需求动词显式钉 repo=project_id 提示（并入既有用例）。
+        for token in ("需求动词", "活动项目"):
+            self.assertIn(token, self.body)
 
     def test_sigt_machinery_documented(self):
         for token in ("/claims", "mint_sigt", "handoff_token", "单行勿折行"):
             self.assertIn(token, self.doc_face)
+        # T31/#65 防漂移锚：签发节 on_behalf_of 身份键 + 首派引导 + 重铸逻辑 project_id
+        # 口径 + :42 修门退役注记（并入既有用例——方法计数钉 13，新增方法会破钉扎计数）。
+        for token in ("on_behalf_of", "首派", "无尾换行", "逻辑 project_id", "过渡纪律退役"):
+            self.assertIn(token, self.doc_face)
+        self.assertNotIn('{"actor":"nfsnyy"}', self.doc_face)
 
     def test_card_template_sections_documented(self):
         for token in ("角色", "入场", "输入材料", "收尾协议"):
             self.assertIn(token, self.doc_face)
         # REQ-10/AC-06：派活/返场卡身份要求 sigt 单轨锚在场（新纪律）。
         self.assertIn("sigt 单轨", self.doc_face)
+        # T31/#73/#75 防漂移锚：人审账号面规划 + $(cat) 命令替换形态（并入既有用例）。
+        for token in ("人审账号面规划", "$(cat"):
+            self.assertIn(token, self.doc_face)
 
     def test_reconcile_checklist_documented(self):
         for token in ("一案一行", "sha256", "__pycache__"):

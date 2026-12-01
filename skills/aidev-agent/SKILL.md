@@ -32,7 +32,7 @@ whenToUse: 当任务位于 aidev 工作区（目录里含 task.md、AGENTS.md、
 |---|---|---|---|
 | `login` | 登录平台服务（人工/过渡兼容通道；凭票零登录下 agent 会话不使用——执行者身份一律来自 sigt 派生） | `--user`、`--password` | 服务可达 |
 | `status` | 查看任务状态、inbox/outbox-collab 文件列表（只读） | `--workspace` | 已登录或工作区附带 sigt（CLI 自动携带凭据） |
-| `log` | 回放任务事件日志（只读） | `--repo`、`--task-id` | 已登录或工作区附带 sigt（CLI 自动携带凭据） |
+| `log` | 回放任务事件日志（只读） | `--repo`（逻辑 project_id）、`--task-id` | 已登录或工作区附带 sigt（CLI 自动携带凭据） |
 | `claim` | 领取任务，生成 claim 提案 | `--actor`、`--on-behalf-of` | 任务 Ready、无活跃租约、contract/ 哈希与 pin 一致 |
 | `submit` | 提交实现，生成 submit 提案 | `--actor`、`--on-behalf-of`、`--report <文件>`、`--evidence <文件>`（可重复） | 任务 In Progress 且**你持有活跃租约** |
 | `block` | 因定义/前提问题阻塞任务 | `--actor`、`--on-behalf-of`、`--reason`、`--evidence`（可重复） | 任务 In Progress 且你持有租约 |
@@ -43,13 +43,15 @@ whenToUse: 当任务位于 aidev 工作区（目录里含 task.md、AGENTS.md、
 | `sigt-reissue` | 按 task_id 重发该任务 sigt——执行者身份由服务端派生自最近一次 claim 记录（CLI 无 `--actor`）；服务端实际仅本人交互登录可用，agent 面调用一律 403 | `--task-id`（`--repo` 可省略） | 服务端仅本人登录 |
 | `health` | 检查平台服务连通性（只读探针） | 无 | 无 |
 
+- `log`/`status` 的 `--repo` 口径：传逻辑 project_id 或省略（省略=服务端绑定存储）；文件系统路径形态服务端一律 400 `repo.invalid_identifier`。
+
 operator 面动词（`init-repository/init-task/freeze/refreeze/sync/verify/reject/close/ship/void/adjudicate/veto/inbox/login/user-create/user-disable/user-reset-password/user-list/doc-get/doc-put`）**不是你用的**，不要尝试调用。
 
 ## 1.1 凭票零登录（REQ-10 起）
 
 - **凭票零登录**：agent 会话一律 sigt 单轨——不 login、不建号、不读任何本地登录缓存身份；执行者身份一律派生自任务 claim 记录（claim 受理时签发钉死），任何凭据不得携带调用方自由填写的身份字段。
 - 平台 API 的凭据面：`/api/health` 与 `/api/login` 匿名可达，其余端点要求凭据（交互会话 Bearer / 能力令牌 sigt）。CLI 携 sigt 时自动以 sigt 附带、不发 Bearer。
-- 服务端按凭据身份覆盖请求体中的 `actor` / `on_behalf_of`：事件归因永远等于凭据身份，`--actor` 参数仅保留签名兼容。
+- 服务端归因口径（T28 起）：`actor` 由凭据身份决定（`--actor` 仅保留签名兼容，请求体不采纳）；`on_behalf_of` 采纳请求体声明——CLI 显式 `--on-behalf-of` 优先，缺省回落本机登录缓存身份，皆无则省略。**凭票零登录会话务必显式传 `--on-behalf-of <执行者标签>`**：省略即回落共享 HOME 登录缓存身份（串身份实害）。
 - 凭据纪律：handoff 令牌只在本机、本工作区内使用，绝不外发；`handoff-inspect` 只读本机 secret，不联网。
 
 ## 1.2 handoff 令牌会话启动（claim --handoff）
@@ -65,7 +67,7 @@ operator 面动词（`init-repository/init-task/freeze/refreeze/sync/verify/reje
 2. `contract/` 是冻结规格副本，claim/submit 时平台会校验其 SHA-256 与 spec_pin 一致，篡改会报 `claim.spec_hash_mismatch`。
 3. 提案不是权威状态：`claim` 后若 operator 未 sync，你本地 task.md 不会变 In Progress；先 `status` 确认（必要时请 operator sync）。
 4. 租约 24 小时过期；只有租约持有者（你的 `--actor`）能 submit/block/enhancement，否则 `*.lease_owner_mismatch`。
-5. `--actor` 必须是合法别名：`^[a-z0-9][a-z0-9\-*]{0,63}$`（如 `agent-kimi`）；禁止真实姓名、邮箱、大写、空格。`--on-behalf-of` 填任务 owner。
+5. `--actor` 必须是合法别名：`^[a-z0-9][a-z0-9\-*]{0,63}$`（如 `agent-kimi`）；禁止真实姓名、邮箱、大写、空格。`--on-behalf-of` 填执行者标签（派活卡给定，如 `agent-t31`）——非任务 owner。
 6. 所有写命令可重入：同一条提案重复 sync 不会产生重复事件，提案文件留在 outbox/ 属正常。
 
 ## 3. submit 报告格式（最容易被拒的地方）
