@@ -99,11 +99,11 @@ agent 面动词（`status`/`claim`/`submit`/`block`/`enhancement`/`collab-send`/
 
 ```bash
 export SIGNET_BASE_URL=http://127.0.0.1:8000
-export SIGNET_PLATFORM_REPO='C:/.../iteration-1'   # 仅 verify --execute 本机执行器/分发定位被测代码需要
+export SIGNET_PLATFORM_REPO='C:/.../iteration-1'   # 仅 verify --execute 本机执行器/分发定位被测代码需要（Windows/Git Bash 形态示例；Linux 宿主用 POSIX 绝对路径，如 /opt/iteration-1）
 python aidev-agent.py login --user nfsnyy --password '<口令，hints.md/口头约定>'   # 每次必做：共享 HOME 的 client.json 会被其它登录覆盖
 ```
 
-- Git Bash 环境变量路径一律 `C:/` 形态（`/c/...` 静默失效）。
+- 环境变量路径形态按宿主 OS：Windows/Git Bash 下一律 `C:/` 形态（`/c/...` 静默失效，Windows-only 铁律）；Linux 宿主直用 POSIX 绝对路径（`/...`），无此陷阱。
 - **远程就绪（api-remote-ready 已落地）**：`--repo` 只接受 **repo 逻辑 id**（绑定仓 project.json 的 project_id）或省略——绑定宿主省略落会话活动项目→服务端绑定存储（SIGNET_STATE_REPO）；文件系统路径形态（盘符/POSIX 绝对/相对）一律 400 `repo.invalid_identifier`，未知逻辑 id 404 `repo.not_found`。CLI 与服务可跨机部署，不依赖共享文件系统。三件套与资产经内容上传（freeze/refreeze/veto-propose 随件携带 `card_sha256`/`contract_sha256`/`mapping_sha256` 摘要 + `[{"path","sha256"}]` 资产清单，服务端逐件校验，不符即 `c3.content_hash_mismatch`）；`--workspace` 自此纯客户端本地使用、不出网——投影由 CLI 在动词成功后经任务包读面拉取自行落盘，服务端零写 client 工作区。
 - **需求动词显式钉 repo=project_id**（#68①）：需求 create/update/submit/confirm 不带 repo 时落会话活动项目（缺省=默认项目指针（绑定仓））——多项目/净室旅程静默写错项目、req 对账断链；一律显式钉 `repo=<逻辑 project_id>`。
 - **未绑定宿主（#80/T33 起）**：服务可以无 `--repo`/SIGNET_STATE_REPO 零绑仓启动（新用户零障碍）——省略 repo 先落会话活动项目（注册表克隆），无活动项目报引导性错误 `repo.no_active_project`（指引 /projects 注册或切换活动项目）；显式路径形态 repo 维持老部署本地仓直用（tests/helpers.py 快速层同语义依赖）。T33 v2 起：注册放开本地路径形态（本地既有仓可引入为普通项目，内置概念退役）；读路径零网络，「同步项目」动作（页面按钮或 `POST /api/projects/{pid}/sync`）显式与远端对齐、上次同步时间见项目详情；切换器可清除活动项目（清除后回退绑定/引导语义）。
@@ -144,7 +144,7 @@ python aidev-agent.py login --user nfsnyy --password '<口令，hints.md/口头�
 2. 平台仓 `git status` 变更面 = 交付摘要（无杂散、未 push）。
 3. contract.json assets sha256 逐一对账磁盘；改冻结资产必须同步更新清单（T7 教训）。
 4. 用例 py_compile 全过；起草期能跑的跑一遍（failures 落证据）。
-5. mapping 一案一行（1:1）；strength ∈ must/must-not/safety-veto（人工项 = must + manual:true）；`allowed_env` 含标准 9 项 `PATH/SYSTEMROOT/SYSTEMDRIVE/WINDIR/USERPROFILE/HOMEDRIVE/HOMEPATH/TEMP/TMP`（债务 #21）。
+5. mapping 一案一行（1:1）；strength ∈ must/must-not/safety-veto（人工项 = must + manual:true）；`allowed_env` 按执行宿主 OS 取标准集（#87/T34）——Windows 标准 9 项 `PATH/SYSTEMROOT/SYSTEMDRIVE/WINDIR/USERPROFILE/HOMEDRIVE/HOMEPATH/TEMP/TMP`（债务 #21）不回退，Linux 标准 6 项 `PATH/HOME/USER/LANG/LC_ALL/TMPDIR`；历史已冻结合同不动，新合同按执行宿主 OS 声明对应集。
 6. 冻结 spec 目录复跑用例后 `find . -name __pycache__` 清杂再 push。
 7. 权威 task.md 正文非占位符（债务 #30②）：起草任务 freeze 后账本正文仍是"待补充"=断链复发——当场回填（annex/起草工作区 task-draft.md 为权威来源，回填后对账 contract.assets 钉值）并追 #30 吞并修复排期。
 8. 用例时长 lint（T13 起，起草/派活对账条款）：按探针数与子进程调用逐案估算净室时长，SIGNET_CASE_TIMEOUT 缺省 60s 下预估 >45s 必须拆案，并在案题/正文写明拆分理由（范式 = T12 case-interfaces-schema 按 argv 分 core/auth/shape/conflict 四部，拆后探针全集不变）；调大 env 或单案上限不取消缺省口径下的 45s 纪律——本条只约束编写与派活对账，不新增运行期门禁。

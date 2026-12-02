@@ -6,10 +6,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL_PATH = ROOT / "skills" / "aidev-operator" / "SKILL.md"
-STANDARD_ENV = [
+STANDARD_ENV_WINDOWS = [
     "PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR",
     "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "TEMP", "TMP",
 ]
+STANDARD_ENV_LINUX = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR"]
 
 sys.path.insert(0, str(ROOT / "tests"))
 from test_skill import cli_verbs, parse_frontmatter  # noqa: E402
@@ -82,8 +83,12 @@ class OperatorSkillDriftTests(unittest.TestCase):
             self.assertIn(verb, line, f"agent verb {verb} must be listed as not usable by the operator")
 
     def test_standard_allowed_env_documented(self):
-        for name in STANDARD_ENV:
+        # T34/#87 防漂移锚：allowed_env 按执行宿主 OS 取标准集——Windows 9 项不回退 +
+        # Linux 6 项新钉（并入既有用例——方法计数钉 13，新增方法会破钉扎计数）。
+        for name in STANDARD_ENV_WINDOWS + STANDARD_ENV_LINUX:
             self.assertIn(name, self.body)
+        self.assertIn("`PATH/HOME/USER/LANG/LC_ALL/TMPDIR`", self.body)
+        self.assertIn("按执行宿主 OS", self.body)
 
     def test_ceremony_commands_documented(self):
         for token in ("--h1-actor", "--manual-results", "--on-behalf-of", "close --decision accept", "refreeze"):

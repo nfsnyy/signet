@@ -438,10 +438,14 @@ def run_conformance_locally(contract, task_id, worktree, temporary):
     home = Path(temporary) / "conformance-home"
     home.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
-    env["USERPROFILE"] = str(home)
+    # #87（T34）：env 装配 OS 条件化——HOME 双 OS 注入；USERPROFILE/HOMEDRIVE/
+    # HOMEPATH 仅 Windows 注入（Linux 下不存在，注入即语义错位），HOMEDRIVE
+    # 盘符截断逻辑收进 Windows 分支（与 signet_client/http.py user_home 同型）。
     env["HOME"] = str(home)
-    env["HOMEDRIVE"] = str(home)[:2] if str(home)[1:2] == ":" else str(home)
-    env["HOMEPATH"] = str(home)
+    if os.name == "nt":
+        env["USERPROFILE"] = str(home)
+        env["HOMEDRIVE"] = str(home)[:2] if str(home)[1:2] == ":" else str(home)
+        env["HOMEPATH"] = str(home)
     env["PYTHONPATH"] = str(code_root) + os.pathsep + (os.environ.get("PYTHONPATH") or "")
     env["PYTHONUTF8"] = "1"
     env.pop("SIGNET_STATE_REPO", None)

@@ -111,7 +111,7 @@ operator 面动词（`init-repository/init-task/freeze/refreeze/sync/verify/reje
 
 - 验收卡 verify_notes 的字面环境就是完成定义，逐条对齐后再宣布做完：`SIGNET_STATE_REPO` = **可弃置克隆**（可弃置的状态仓克隆；编排会真实写入，绝不用开发主仓）、`SIGNET_PLATFORM_REPO` = 平台仓工作副本（runner 仅用它定位被测代码）、`SIGNET_BASE_URL` = 被测服务自引用（机器用例由服务端执行，取服务端进程环境）；服务端进程环境须自带三者，默认端口 8000 须空闲。
 - 双变量分工：STATE 变量绑定服务端（唯一权威账本），PLATFORM 变量只给 runner/CLI 定位代码——写反会静默失效。
-- Git Bash 下环境变量路径必须 `C:/` 形态（`/c/...` 不转换、静默失效）；命令行参数两种形态皆可。
+- 环境变量路径形态按宿主 OS：Windows/Git Bash 下必须 `C:/` 形态（`/c/...` 不转换、静默失效，Windows-only 铁律），命令行参数两种形态皆可；Linux 宿主直用 POSIX 绝对路径（`/...`）。
 
 ### 6.2 收尾
 

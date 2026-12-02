@@ -12,8 +12,10 @@ import os
 
 try:
     from .helpers import WorkflowTestCase, start_service
+    from .test_operator_skill import STANDARD_ENV_LINUX, STANDARD_ENV_WINDOWS
 except ImportError:
     from helpers import WorkflowTestCase, start_service
+    from test_operator_skill import STANDARD_ENV_LINUX, STANDARD_ENV_WINDOWS
 
 
 class VerifyAsyncWiringTests(WorkflowTestCase):
@@ -47,8 +49,9 @@ class VerifyAsyncWiringTests(WorkflowTestCase):
                 "runner": "python",
                 "dependency_files": [],
                 "endpoints": {},
-                "allowed_env": ["SIGNET_BASE_URL", "PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR",
-                                "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "TEMP", "TMP"],
+                # T34/#87：allowed_env 按执行宿主 OS 取标准集（与 test_operator_skill 锚同源）。
+                "allowed_env": ["SIGNET_BASE_URL"] + (
+                    STANDARD_ENV_WINDOWS if os.name == "nt" else STANDARD_ENV_LINUX),
             },
         })
         self.write_json(mapping, {"rows": [{"criterion_id": "AC-001", "case_ids": ["CASE-CALLBACK"], "manual": False}]})
