@@ -5,6 +5,7 @@ project_credentials_view。公开导入面为 aidev.projects（纯重导出）�
 """
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -108,6 +109,8 @@ def skeleton_tree(record, actor="signet-platform"):
     for relative, content in files.items():
         target = clone / relative
         target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            continue  # #90（T35）：骨架只补缺席文件，不覆盖既有内容
         target.write_text(content, encoding="utf-8", newline="\n")
     registered = make_event(
         "project.registered", None, actor, actor, None, None,
@@ -179,6 +182,10 @@ def _probe_clone(state_repo, credential):
     askpass = temporary / "askpass.sh"
     if credential and credential.get("method") == "https_pat" and credential.get("secret"):
         askpass.write_text(ASKPASS_TEMPLATE.format(secret=_shquote(credential["secret"])), encoding="utf-8", newline="\n")
+        try:
+            os.chmod(askpass, 0o700)  # #89（T35）：POSIX 执行位——git exec askpass 需可执行（Windows 无害）
+        except OSError:
+            pass
         env["GIT_ASKPASS"] = str(askpass)
     if credential and credential.get("method") == "ssh_agent":
         env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o StrictHostKeyChecking=no"
@@ -225,6 +232,28 @@ def register_project(name, state_repo, code_repo, credentials, actor, platform_r
     }
     target = clone_dir(project_id)
     try:
+        # #90（T35）：注册既有账本仓硬拒——探测克隆为 --no-checkout（工作树未填充），
+        # 账本检查须读 git 树（HEAD:project.json）而非工作树（run2 冒烟实证：读工作树
+        # 恒缺席、闸不触发）。在场即非空仓（project_id 相异/缺失/不可解析同拒，裁决项-1
+        # 口径）；骨架提交毁账（events 清骨架/身份改写/既有目录删除）在 move/骨架/push
+        # 前闸住，零副作用零残留。既有账本引入（迁移）走专门通道（§15 #90③ 另立需求），
+        # 注册表单不再受理。
+        ledger_blob = run_git(probed, ["show", "HEAD:project.json"], check=False)
+        if ledger_blob.returncode == 0:
+            try:
+                existing_ledger = json.loads(ledger_blob.stdout)
+            except json.JSONDecodeError:
+                existing_ledger = None
+            if not isinstance(existing_ledger, dict) or (
+                    str(existing_ledger.get("project_id") or "") != project_id):
+                raise PlatformError(
+                    "project.existing_ledger",
+                    "state_repo 已含项目账本（project.json 在场）——注册只接受无账本仓；"
+                    "既有账本引入（迁移）须走专门通道（§15 #90③ 另立需求），注册表单不再受理",
+                    details={"state_repo": state_repo,
+                             "existing_project_id": existing_ledger.get("project_id")
+                             if isinstance(existing_ledger, dict) else None},
+                )
         if target.exists():
             shutil.rmtree(target, ignore_errors=True)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -244,7 +273,9 @@ def register_project(name, state_repo, code_repo, credentials, actor, platform_r
         checkout = run_git(target, ["checkout", "-b", "main"], check=False)
         if checkout.returncode != 0:
             run_git(target, ["checkout", "main"], check=False)
-        run_git(target, ["add", "-A"])
+        # #90（T35）：显式路径清单替代 -A——既有内容（HEAD 已跟踪但工作树
+        # 缺席/未动）不再被暂存为删除或混入骨架提交。
+        run_git(target, ["add", "--", *SKELETON_FILES])
         run_git(target, ["reset", "-q", "--", PROJECT_MARKER], check=False)
         if not run_git(target, ["diff", "--cached", "--name-only"]).stdout.strip():
             raise OperationalError("project.bootstrap_failed", "骨架无可提交内容")

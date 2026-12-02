@@ -5,6 +5,7 @@
 """
 
 import json
+import os
 import re
 import threading
 from pathlib import Path
@@ -176,8 +177,12 @@ def ensure_bound_project(bound_repository):
 # ---------------------------------------------------------------------------
 
 def normalize_path_value(value):
-    """AC-02 规范化：斜杠统一为反斜杠、去尾斜杠、小写（路径派生比对用）。"""
-    return str(value).replace("/", "\\").rstrip("\\").lower()
+    """AC-02 规范化（路径派生比对用）：Windows=斜杠统一为反斜杠、去尾斜杠、小写；
+    POSIX（T35，#90 同批审计维度 b）=路径大小写敏感——不 lower、不做分隔符转换，
+    仅去尾斜杠。"""
+    if os.name == "nt":
+        return str(value).replace("/", "\\").rstrip("\\").lower()
+    return str(value).rstrip("/")
 
 def is_path_form_repo(value):
     """T16 同构的本地文件系统路径形态判定。"""
@@ -202,7 +207,8 @@ def is_platform_derived(value, platform_repo, bound_repository, bound_project_id
     candidate = normalize_path_value(value)
     if platform_repo:
         platform_norm = normalize_path_value(platform_repo)
-        if candidate == platform_norm or (candidate.startswith(platform_norm + "\\")):
+        sep = "\\" if os.name == "nt" else "/"
+        if candidate == platform_norm or (candidate.startswith(platform_norm + sep)):
             return True
     if bound_project_id and value.strip() == bound_project_id:
         return True

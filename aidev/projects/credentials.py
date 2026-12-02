@@ -147,7 +147,7 @@ def write_askpass_script(project_id, repo_kind, secret):
     script.parent.mkdir(parents=True, exist_ok=True)
     script.write_text(ASKPASS_TEMPLATE.format(secret=_shquote(secret)), encoding="utf-8", newline="\n")
     try:
-        os.chmod(script, 0o600)
+        os.chmod(script, 0o700)  # #89（T35）：执行位必须——0o600 在 POSIX 下 git exec askpass EACCES
     except OSError:
         pass
     return script

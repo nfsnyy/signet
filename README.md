@@ -87,7 +87,7 @@ init-task（Draft）→ operator 权威 claim（铸票 sigt）→ 派活卡 → 
 
 ## 多项目（单实例）/ Multi-Project
 
-- **项目页 `/projects`**：项目注册（name + state_repo 账本仓 + code_repo 被开发代码仓 + ship 推送凭据；state_repo/code_repo 支持远端 URL 与本地路径形态）、凭据管理、停用/启用、**同步项目**（`/projects/{pid}/sync`，显式与远端对齐）、**顶栏活动项目切换器**（`/projects/{pid}/switch`，可清除活动项目）。注册与配置**只认本人登录**（页面表单或 `POST /api/projects`）。
+- **项目页 `/projects`**：项目注册（name + state_repo 账本仓 + code_repo 被开发代码仓 + ship 推送凭据；state_repo/code_repo 支持远端 URL 与本地路径形态；state_repo 须为无账本仓——含 project.json 的既有账本仓硬拒 project.existing_ledger，迁移走专门通道）、凭据管理、停用/启用、**同步项目**（`/projects/{pid}/sync`，显式与远端对齐）、**顶栏活动项目切换器**（`/projects/{pid}/switch`，可清除活动项目）。注册与配置**只认本人登录**（页面表单或 `POST /api/projects`）。
 - **定位语义**：显式 `repo=<project_id>` 直达该项目；省略 repo 时先活动/绑定仓，再按任务 id 检索注册表内服务端克隆。项目边界恒生效：PAT 仅限其绑定项目（跨项目 403 `authz.project_denied`），停用项目一律 409 `project.disabled`。
 - **服务端持有**：注册表 `~/.signet/projects.json` + 每项目状态仓克隆 `~/.signet/clones/` + code 凭据（GIT_ASKPASS 衍生，fail-closed）。
 - `init-repository` 是低层建账本动词（T0 期语义）；新项目的正路是项目页注册。
