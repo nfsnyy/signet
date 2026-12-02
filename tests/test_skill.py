@@ -156,6 +156,10 @@ class SkillDriftTests(unittest.TestCase):
         # T32/#75-CLI 防漂移锚：@文件间接读取（并入既有用例——方法计数钉 10）。
         for token in ("@<文件>", "sigt.file_missing"):
             self.assertIn(token, self.body)
+        # T33/#80 防漂移锚：--repo 省略口径活动项目优先 + 引导性错误码
+        # （并入既有用例——方法计数钉 10）。
+        for token in ("活动项目", "repo.no_active_project"):
+            self.assertIn(token, self.body)
 
 
 if __name__ == "__main__":

@@ -45,6 +45,8 @@ def register(app):
     app.post("/projects/{project_id}/disable")(project_disable_page)
     app.post("/projects/{project_id}/enable")(project_enable_page)
     app.post("/projects/{project_id}/switch")(project_switch_page)
+    app.post("/projects/clear")(project_clear_page)
+    app.post("/projects/{project_id}/sync")(project_sync_page)
     app.get("/login")(login_page)
     app.post("/login")(login_submit)
 
@@ -193,10 +195,10 @@ async def projects_register_page(request: Request):
         credentials["code"] = {"method": "https_pat", "secret": code_credential}
     try:
         platform_repo = os.environ.get("SIGNET_PLATFORM_REPO")
-        builtin_pid = project_metadata(app_ctx.configured_repo) if app_ctx.configured_repo else None
+        bound_pid = project_metadata(app_ctx.configured_repo) if app_ctx.configured_repo else None
         record = project_store.register_project(
             name, state_repo, code_repo, credentials or None,
-            session["user"], platform_repo, app_ctx.configured_repo, builtin_pid)
+            session["user"], platform_repo, app_ctx.configured_repo, bound_pid)
     except PlatformError as error:
         return HTMLResponse(pages.render_projects(
             session["user"], project_store.list_projects(), error=error.message,
@@ -273,6 +275,31 @@ def project_switch_page(request: Request, project_id: str):
     if not target.startswith("/"):
         target = "/"
     return RedirectResponse(url=target, status_code=303)
+
+
+def project_clear_page(request: Request):
+    """#82（T33 v2）：清除活动项目——清除后省略 repo 回退绑定/引导语义。"""
+    session = page_session(request)
+    if session is None:
+        return RedirectResponse(url="/login", status_code=302)
+    token = request.cookies.get(authn.SESSION_COOKIE)
+    authn.set_session_active_project(token, None)
+    target = request.headers.get("referer") or "/"
+    if not target.startswith("/"):
+        target = "/"
+    return RedirectResponse(url=target, status_code=303)
+
+
+def project_sync_page(request: Request, project_id: str):
+    """#81（T33 v2）：页面「同步项目」按钮——与 API 同通道强一致对齐。"""
+    session = page_session(request)
+    if session is None:
+        return RedirectResponse(url="/login", status_code=302)
+    record = _require_project_record(project_id)
+    repository = project_store.ensure_clone(record)
+    project_store.fetch_integrate(repository, for_write=True)
+    project_store.note_project_synced(project_id)
+    return RedirectResponse(url="/projects/{}".format(project_id), status_code=303)
 
 
 def login_page(request: Request):

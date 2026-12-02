@@ -100,7 +100,7 @@ def pats_revoke_endpoint(request: Request, pat_id: str, body: PatRevokeBody | No
     project_id = record.get("project_id")
     if project_id:
         project_record = project_store.get_project(project_id)
-        if project_record is not None and not project_record.get("builtin"):
+        if project_record is not None:
             repository = project_store.ensure_clone(project_record)
             project_store.fetch_integrate(repository, for_write=True)
             record_pat_event(repository, "pat.revoked", context["actor"], {

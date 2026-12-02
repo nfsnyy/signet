@@ -22,7 +22,7 @@ CLONES_DIR_NAME = "clones"
 
 PROJECT_MARKER = ".signet-project"
 
-PROJECT_RECORD_KEYS = ("project_id", "name", "state_repo", "code_repo", "status", "owner", "created_at", "builtin")
+PROJECT_RECORD_KEYS = ("project_id", "name", "state_repo", "code_repo", "status", "owner", "created_at")
 
 URL_SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*://\S+$")
 
@@ -99,6 +99,15 @@ def update_project(project_id, **fields):
         save_registry(registry)
         return record
 
+def note_project_synced(project_id):
+    """#81（T33 v2）：显式同步/写前对齐成功后落 last_sync_at（读滞后可见性，
+    项目详情标注位——裁决项-6 推荐形态）。"""
+    try:
+        return update_project(project_id, last_sync_at=utc_now())
+    except NotFoundError:
+        return None
+
+
 def _read_project_json(repository):
     path = Path(repository) / "project.json"
     if not path.is_file():
@@ -116,16 +125,16 @@ def _origin_url(repository):
     return None
 
 # ---------------------------------------------------------------------------
-# 内置项目（启动自检）
+# 默认项目指针（启动自检；#84 自举改造：普通记录，全注册表无内置旗标）
 # ---------------------------------------------------------------------------
 
-def builtin_record(bound_repository):
-    """绑定仓登记为内置项目（project.json 的 project_id；缺文件返回 None）。
+def bound_project_record(bound_repository):
+    """绑定仓登记为普通项目记录（project.json 的 project_id；缺文件返回 None）。
 
-    T24/REQ-7（AC-05）：code_repo 取状态仓 project.json 的 code_repo 字段（URL
-    形态远端，服务端 ship 推送目标；带外运维写入，缺省为空=无代码闭环）；
-    SIGNET_PLATFORM_REPO 本机路径不再充当推送目标（仅服务 distribution/runner
-    定位被测代码）。"""
+    #84（T33 v2）：内置概念退役——记录不再携带内置旗标；绑定仓=无类型语义
+    「默认项目指针」的注册表化身。code_repo 取状态仓 project.json 的 code_repo
+    字段（URL/本地路径形态远端，缺省为空=无代码闭环）；SIGNET_PLATFORM_REPO
+    本机路径不再充当推送目标（仅服务 distribution/runner 定位被测代码）。"""
     document = _read_project_json(bound_repository)
     if not document or not isinstance(document.get("project_id"), str) or not document["project_id"].strip():
         return None
@@ -139,12 +148,12 @@ def builtin_record(bound_repository):
         "status": "active",
         "owner": document.get("owner") or "",
         "created_at": document.get("created_at") or utc_now(),
-        "builtin": True,
     }
 
-def ensure_builtin(bound_repository):
-    """启动自检：注册表生成/核对内置项目记录（幂等；恰一个 builtin）。"""
-    record = builtin_record(bound_repository)
+def ensure_bound_project(bound_repository):
+    """启动自检（#84 自举改造）：绑定仓登记/核对为普通项目记录（幂等）——既有
+    内置记录启动即迁移（退役键移除），全注册表不再有内置旗标。"""
+    record = bound_project_record(bound_repository)
     if record is None:
         return None
     with _registry_lock:
@@ -152,14 +161,13 @@ def ensure_builtin(bound_repository):
         existing = registry.get(record["project_id"])
         if existing is not None:
             merged = dict(existing)
-            merged.update({key: record[key] for key in ("state_repo", "code_repo", "status", "builtin")})
+            merged.update({key: record[key] for key in ("state_repo", "code_repo", "status")})
             merged["name"] = record["name"]
             registry[record["project_id"]] = merged
         else:
             registry[record["project_id"]] = record
-        for project_id, other in registry.items():
-            if project_id != record["project_id"] and other.get("builtin") is True:
-                other["builtin"] = False
+        for other in registry.values():
+            other.pop("builtin", None)
         save_registry(registry)
         return registry[record["project_id"]]
 
@@ -188,15 +196,15 @@ def url_scheme(value):
     match = re.match(r"^([a-z][a-z0-9+.-]*)://", value)
     return match.group(1) if match else None
 
-def is_platform_derived(value, platform_repo, bound_repository, builtin_project_id):
+def is_platform_derived(value, platform_repo, bound_repository, bound_project_id):
     """AC-02 回退禁四形态：PLATFORM env 值/路径派生（含子路径与尾随斜杠变体）、
-    平台自身 project_id、绑定仓文件系统路径（规范化后相等）。"""
+    绑定仓 project_id、绑定仓文件系统路径（规范化后相等）。"""
     candidate = normalize_path_value(value)
     if platform_repo:
         platform_norm = normalize_path_value(platform_repo)
         if candidate == platform_norm or (candidate.startswith(platform_norm + "\\")):
             return True
-    if builtin_project_id and value.strip() == builtin_project_id:
+    if bound_project_id and value.strip() == bound_project_id:
         return True
     if bound_repository:
         bound_norm = normalize_path_value(Path(bound_repository).resolve())
@@ -204,26 +212,21 @@ def is_platform_derived(value, platform_repo, bound_repository, builtin_project_
             return True
     return False
 
-def validate_repo_url(value, kind, platform_repo, bound_repository, builtin_project_id):
-    """单仓 URL 静态校验（钉名错误码）：回退禁 → 形态（URL/scp-like 形态先行，
-    无方案值再按路径形态/非法形态分流）→ 嵌凭据。"""
+def validate_repo_url(value, kind, platform_repo, bound_repository, bound_project_id):
+    """单仓静态校验（钉名错误码）：回退禁 → 形态 → 嵌凭据。#84（T33 v2）：注册
+    表单放开本地路径——裸文件系统路径与 URL/scp-like 同等受理（本地既有仓可
+    引入为普通项目），project.repo_path_forbidden 错误码随之退役。"""
     label = "state_repo" if kind == "state" else "code_repo"
-    if is_platform_derived(value, platform_repo, bound_repository, builtin_project_id):
+    if is_platform_derived(value, platform_repo, bound_repository, bound_project_id):
         raise PlatformError(
             "project.platform_repo_forbidden",
             f"{label} 不得绑定平台自身仓、平台自身项目或绑定存储（回退禁止）",
             details={label: value},
         )
-    if not is_url_form(value):
-        if is_path_form_repo(value):
-            raise PlatformError(
-                "project.repo_path_forbidden",
-                f"{label} 仅接受远端仓 URL 形态（^[a-z][a-z0-9+.-]*:// 或 scp-like git@host:path），本地文件系统路径一律拒绝",
-                details={label: value},
-            )
+    if not is_url_form(value) and not is_path_form_repo(value):
         raise PlatformError(
             f"project.{kind}_repo_invalid",
-            f"{label} 形态非法：非 URL 非 scp-like",
+            f"{label} 形态非法：非 URL 非 scp-like 非本地路径",
             details={label: value},
         )
     if EMBEDDED_CREDENTIALS_RE.match(value):
@@ -253,8 +256,6 @@ def search_task_repo(task_id, skip_repository=None):
     from ..domain import task_path
 
     for record in list_projects():
-        if record.get("builtin"):
-            continue
         clone = clone_dir(record["project_id"])
         if not (clone / ".git").exists():
             continue

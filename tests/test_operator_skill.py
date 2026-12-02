@@ -95,6 +95,10 @@ class OperatorSkillDriftTests(unittest.TestCase):
         # （并入既有用例——方法计数钉 13，新增方法会破钉扎计数）。
         for token in ("requirement-closeout", "需求关账检查", "条目覆盖率"):
             self.assertIn(token, self.body)
+        # T33/#80 防漂移锚：未绑定宿主语义注记在场 + 绑定启动命令保留
+        # （并入既有用例——方法计数钉 13）。
+        for token in ("未绑定", "活动项目", "SIGNET_STATE_REPO=<状态仓>"):
+            self.assertIn(token, self.body)
 
     def test_sigt_machinery_documented(self):
         for token in ("/claims", "mint_sigt", "handoff_token", "单行勿折行"):

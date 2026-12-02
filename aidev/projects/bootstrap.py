@@ -33,6 +33,8 @@ from .registry import (
     PROJECT_MARKER,
     _read_project_json,
     clone_dir,
+    is_path_form_repo,
+    is_url_form,
     put_project,
     validate_repo_url,
     write_project_marker,
@@ -156,6 +158,10 @@ def _check_credential_supply(state_repo, code_repo, cleaned):
     """凭据供给序（AC-19）：非 file:// 仓未供给凭据 → 400 project.credential_required，
     先于可达性（不得先注册成功再克隆失败）。"""
     for repo_kind, url in (("state", state_repo), ("code", code_repo)):
+        # #84（T33 v2）：本地路径形态仓零凭据需求（本地既有仓引入为普通项目，
+        # 无需 state_credential/code_credential；换回远端托管同步才挂凭据）。
+        if is_path_form_repo(url) and not is_url_form(url):
+            continue
         if credential_required_for(url) and repo_kind not in cleaned:
             raise PlatformError(
                 "project.credential_required",
@@ -190,7 +196,7 @@ def _probe_clone(state_repo, credential):
         )
     return temporary, target
 
-def register_project(name, state_repo, code_repo, credentials, actor, platform_repo, bound_repository, builtin_project_id):
+def register_project(name, state_repo, code_repo, credentials, actor, platform_repo, bound_repository, bound_project_id):
     """注册全流程（校验序：形态 → 回退禁 → 凭据供给 → 可达性；全程零副作用至落库）。
 
     成功：注册表记录 + 服务端克隆 + 引导骨架单笔 commit 推送（远端立即可用）。
@@ -200,8 +206,8 @@ def register_project(name, state_repo, code_repo, credentials, actor, platform_r
     code_repo = str(code_repo or "").strip()
     name = str(name or "").strip()
     _check_required(name, state_repo, code_repo)
-    validate_repo_url(state_repo, "state", platform_repo, bound_repository, builtin_project_id)
-    validate_repo_url(code_repo, "code", platform_repo, bound_repository, builtin_project_id)
+    validate_repo_url(state_repo, "state", platform_repo, bound_repository, bound_project_id)
+    validate_repo_url(code_repo, "code", platform_repo, bound_repository, bound_project_id)
     cleaned_credentials = validate_supplied_credentials(credentials)
     _check_credential_supply(state_repo, code_repo, cleaned_credentials)
 
@@ -216,7 +222,6 @@ def register_project(name, state_repo, code_repo, credentials, actor, platform_r
         "status": "active",
         "owner": actor,
         "created_at": utc_now(),
-        "builtin": False,
     }
     target = clone_dir(project_id)
     try:

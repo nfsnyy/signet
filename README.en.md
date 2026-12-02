@@ -22,11 +22,11 @@ A lightweight human-AI collaborative development platform backed by a Git state 
 The platform runs as a persistent HTTP service; the CLIs are thin shells (argument parsing + HTTP + JSON passthrough, no business logic):
 
 ```bash
-python -m aidev.web.server --port 8000 --repo <state-repo-path>   # explicit repo binding; code changes take effect only after restart
-python -m aidev.web.server --host 127.0.0.1 --port 8000
+python -m aidev.web.server --port 8000                      # zero-binding start (recommended for new users): register and switch the active project on /projects afterwards
+python -m aidev.web.server --port 8000 --repo <state-repo-path>   # optional: bind the default project (legacy deployments); code changes take effect only after restart
 ```
 
-- The service binds the **default project** (the builtin one) via `--repo` (or `SIGNET_STATE_REPO`); other registered projects are resolved by **logical project_id** — an explicit `repo=<project_id>` in the request takes precedence, omission falls to the bound repo, and a task id can also be looked up across the registry (project boundaries enforced). **Restart the service after any platform code change** — code loads at startup only.
+- Startup does **not** require a bound repo: start without `--repo`, then register a project on `/projects` and switch the active project — an omitted `repo` first falls to the session **active project** (registry clone), then the bound repo, or a task id can be looked up across the registry (project boundaries enforced); an unbound host with no active project returns the guided error `repo.no_active_project`. `--repo` (or `SIGNET_STATE_REPO`) is an **optional** convenience binding the default project (an untyped "default project pointer") for legacy deployments; an explicit `repo=<project_id>` in the request takes precedence, and on an unbound host an explicit filesystem-path repo keeps the legacy direct-use semantics. Project registration accepts remote URLs and local path forms; reads are zero-network — pages serve the local clone as-is, while the explicit "Sync project" action (projects-page button or `POST /api/projects/{pid}/sync`) aligns with the remote, with the last-sync time shown on the project detail page; the top-bar switcher can also "Clear active project" (falling back to binding/guidance semantics). **Restart the service after any platform code change** — code loads at startup only.
 - `SIGNET_PLATFORM_REPO` is unrelated to binding: it only helps the runner/CLI locate the **code under test** (platform repo working copy); the server never treats it as the state repo.
 - Liveness probe: `GET /api/health` returns `{"status": "ok"}`, anonymous.
 - Except anonymous surfaces (`/api/health`, `/api/login`, `/guide`, norms/client download), all `/api/*` endpoints require credentials — missing/bad credentials get a 401 JSON. Three credential forms: `Authorization: Bearer` session token, Bearer PAT (`pat-` prefix), or a sigt capability token (task-scoped).
@@ -63,7 +63,7 @@ The CLI resolves the service address in this order:
 2. `base_url` in `~/.signet/client.json`.
 3. Default `http://127.0.0.1:8000`.
 
-The `--repo` argument accepts only a **logical project_id** or omission (omission falls to the server-bound repo); filesystem path forms get 400 `repo.invalid_identifier`.
+The `--repo` argument accepts only a **logical project_id** or omission — omission falls to the session active project first, then the server-bound repo (an unbound host with no active project returns the guided error `repo.no_active_project`); on a bound host filesystem path forms get 400 `repo.invalid_identifier`, while an unbound host keeps legacy direct-use semantics.
 
 ## Task Lifecycle
 
@@ -87,7 +87,7 @@ init-task (Draft) → operator authoritative claim (mints sigt) → dispatch car
 
 ## Multi-Project (Single Instance)
 
-- **The `/projects` page**: project registration (name + state_repo ledger remote + code_repo under development + ship-push credentials), credential management, disable/enable, and a **top-bar active-project switcher** (`/projects/{pid}/switch`). Registration and configuration accept **only the logged-in human** (page form or `POST /api/projects`).
+- **The `/projects` page**: project registration (name + state_repo ledger repo + code_repo under development + ship-push credentials; state_repo/code_repo accept remote URLs and local path forms), credential management, disable/enable, **Sync project** (`/projects/{pid}/sync`, explicit alignment with the remote), and a **top-bar active-project switcher** (`/projects/{pid}/switch`, with Clear active project). Registration and configuration accept **only the logged-in human** (page form or `POST /api/projects`).
 - **Resolution semantics**: an explicit `repo=<project_id>` targets that project; omission tries the active/bound repo first, then searches the server-side clones by task id. Project boundaries always apply: a PAT is limited to its bound project (cross-project 403 `authz.project_denied`); a disabled project rejects everything with 409 `project.disabled`.
 - **Server-side holdings**: registry at `~/.signet/projects.json` + per-project state-repo clones in `~/.signet/clones/` + code credentials (GIT_ASKPASS-derived, fail-closed).
 - `init-repository` is the low-level ledger-creation verb (T0-era semantics); the standard path for a new project is registration on the projects page.

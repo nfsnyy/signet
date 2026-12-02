@@ -104,8 +104,9 @@ python aidev-agent.py login --user nfsnyy --password '<口令，hints.md/口头�
 ```
 
 - Git Bash 环境变量路径一律 `C:/` 形态（`/c/...` 静默失效）。
-- **远程就绪（api-remote-ready 已落地）**：`--repo` 只接受 **repo 逻辑 id**（绑定仓 project.json 的 project_id）或省略——省略一律落服务端绑定存储（SIGNET_STATE_REPO）；文件系统路径形态（盘符/POSIX 绝对/相对）一律 400 `repo.invalid_identifier`，未知逻辑 id 404 `repo.not_found`。CLI 与服务可跨机部署，不依赖共享文件系统。三件套与资产经内容上传（freeze/refreeze/veto-propose 随件携带 `card_sha256`/`contract_sha256`/`mapping_sha256` 摘要 + `[{"path","sha256"}]` 资产清单，服务端逐件校验，不符即 `c3.content_hash_mismatch`）；`--workspace` 自此纯客户端本地使用、不出网——投影由 CLI 在动词成功后经任务包读面拉取自行落盘，服务端零写 client 工作区。
-- **需求动词显式钉 repo=project_id**（#68①）：需求 create/update/submit/confirm 不带 repo 时落会话活动项目（缺省=内置绑定仓）——多项目/净室旅程静默写错项目、req 对账断链；一律显式钉 `repo=<逻辑 project_id>`。
+- **远程就绪（api-remote-ready 已落地）**：`--repo` 只接受 **repo 逻辑 id**（绑定仓 project.json 的 project_id）或省略——绑定宿主省略落会话活动项目→服务端绑定存储（SIGNET_STATE_REPO）；文件系统路径形态（盘符/POSIX 绝对/相对）一律 400 `repo.invalid_identifier`，未知逻辑 id 404 `repo.not_found`。CLI 与服务可跨机部署，不依赖共享文件系统。三件套与资产经内容上传（freeze/refreeze/veto-propose 随件携带 `card_sha256`/`contract_sha256`/`mapping_sha256` 摘要 + `[{"path","sha256"}]` 资产清单，服务端逐件校验，不符即 `c3.content_hash_mismatch`）；`--workspace` 自此纯客户端本地使用、不出网——投影由 CLI 在动词成功后经任务包读面拉取自行落盘，服务端零写 client 工作区。
+- **需求动词显式钉 repo=project_id**（#68①）：需求 create/update/submit/confirm 不带 repo 时落会话活动项目（缺省=默认项目指针（绑定仓））——多项目/净室旅程静默写错项目、req 对账断链；一律显式钉 `repo=<逻辑 project_id>`。
+- **未绑定宿主（#80/T33 起）**：服务可以无 `--repo`/SIGNET_STATE_REPO 零绑仓启动（新用户零障碍）——省略 repo 先落会话活动项目（注册表克隆），无活动项目报引导性错误 `repo.no_active_project`（指引 /projects 注册或切换活动项目）；显式路径形态 repo 维持老部署本地仓直用（tests/helpers.py 快速层同语义依赖）。T33 v2 起：注册放开本地路径形态（本地既有仓可引入为普通项目，内置概念退役）；读路径零网络，「同步项目」动作（页面按钮或 `POST /api/projects/{pid}/sync`）显式与远端对齐、上次同步时间见项目详情；切换器可清除活动项目（清除后回退绑定/引导语义）。
 - 8000 常驻服务：`SIGNET_STATE_REPO=<状态仓> SIGNET_PLATFORM_REPO=<平台仓> python -m aidev.web.server --port 8000`（后台）。**平台仓代码变更后必须重启才生效**；服务重启不动账本。**close --ship 后必须重启 8000 簿记服务**（仪式化防版本漂移；若 ship 前后平台仓代码内容零变更——如交付面未变的返场回合——可豁免并在 close 摘要注明）。verify/freeze/refreeze 等验收类动词执行前，先探针确认被测实例代码版本不早于本轮首个平台改动（stale-service 三连事故教训，根治=债务 #42 服务版本自检）。
 - commit 身份：`-c user.name='nfsnyy' -c user.email='nfsnyy@signet.local'`；签名约定：H1/H2 双签 nfsnyy（用户对话中明确"签"后代为执行）。
 

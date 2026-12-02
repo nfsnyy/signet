@@ -43,7 +43,7 @@ whenToUse: 当任务位于 aidev 工作区（目录里含 task.md、AGENTS.md、
 | `sigt-reissue` | 按 task_id 重发该任务 sigt——执行者身份由服务端派生自最近一次 claim 记录（CLI 无 `--actor`）；服务端实际仅本人交互登录可用，agent 面调用一律 403 | `--task-id`（`--repo` 可省略） | 服务端仅本人登录 |
 | `health` | 检查平台服务连通性（只读探针） | 无 | 无 |
 
-- `log`/`status` 的 `--repo` 口径：传逻辑 project_id 或省略（省略=服务端绑定存储）；文件系统路径形态服务端一律 400 `repo.invalid_identifier`。
+- `log`/`status` 的 `--repo` 口径：传逻辑 project_id 或省略（省略=会话活动项目→服务端绑定存储；未绑定宿主无活动项目时报引导性错误 `repo.no_active_project`）；文件系统路径形态服务端一律 400 `repo.invalid_identifier`（未绑定宿主老部署直用除外）。活动项目可经 `/projects` 切换或清除活动项目（清除后回退绑定/引导语义）；读路径零网络，与远端对齐走显式「同步项目」动作（`POST /api/projects/{pid}/sync`）。
 
 operator 面动词（`init-repository/init-task/freeze/refreeze/sync/verify/reject/close/ship/void/adjudicate/veto/inbox/login/user-create/user-disable/user-reset-password/user-list/doc-get/doc-put/requirement-closeout`）**不是你用的**，不要尝试调用。
 

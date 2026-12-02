@@ -51,7 +51,7 @@ def main(argv=None):
     parser.add_argument(
         "--repo",
         default=None,
-        help="服务端状态仓绑定（等同 SIGNET_STATE_REPO；请求未提供可用 repo 时的落点）",
+        help="服务端默认项目绑定（等同 SIGNET_STATE_REPO；可选——省略 repo 的请求先落会话活动项目，无活动项目且未绑定时报引导性错误 repo.no_active_project）",
     )
     arguments = parser.parse_args(argv)
     startup_skill_check()

@@ -49,54 +49,68 @@ def is_path_form_repo(value):
 
 
 def resolve_repo(app_ctx, request_repo, for_write=False, session=None):
-    """T17 泛化解析次序：① 省略 → 会话活动项目（无则内置项目=绑定存储）；
+    """T17 泛化解析次序：① 省略 → 会话活动项目（无则默认项目指针=绑定存储）；
     ② 路径形态 → 400 repo.invalid_identifier（T16 钉名，零副作用）；
-    ③ 逻辑 id=内置 project_id → 绑定存储（T16 语义不动）；
-    ④ 命中注册表 → 该项目服务端克隆（读前 fetch 整合 / 写前 fetch+冲突裁决：
-    behind 自动 ff 整合，diverged 写动词拒 sync.diverged_remote 零副作用）；
-    ⑤ 未知逻辑 id → 404 repo.not_found（T16 钉名）。停用项目 → 409
-    project.disabled（读写一律，零副作用）。未绑定服务维持本地仓直用语义。"""
+    ③ 命中注册表 → 该项目服务端克隆（#81（T33 v2）：读路径零网络——读请求直接
+    服务本地克隆现状（容忍短暂滞后）；写前 fetch+冲突裁决强一致不回退：behind
+    自动 ff 整合，diverged 写动词拒 sync.diverged_remote 零副作用，fetch 失败
+    写动词拒 git.fetch_failed 零半态；对齐通道=显式「同步项目」动作
+    （POST /api/projects/{pid}/sync 或页面按钮），成功后落 last_sync_at 供
+    读滞后可见性）；
+    ④ 未知逻辑 id → 404 repo.not_found（T16 钉名）。停用项目 → 409
+    project.disabled（读写一律，零副作用）。#80（T33）：注册表路由与绑定解耦——
+    未绑定服务省略 repo 先查会话活动项目（注册表克隆），无活动项目报引导性错误
+    repo.no_active_project；显式路径形态 repo 维持老部署本地仓直用语义，
+    --repo 降级为可选便利项。#84（T33 v2）：内置概念退役——显式 pid 一律走
+    注册表克隆路由（无内置直返分支），--repo/SIGNET_STATE_REPO
+    绑定为无类型语义「默认项目指针」部署便利项。"""
     configured_repo = app_ctx.configured_repo
     request_repo = (request_repo or "").strip() or None
-    if configured_repo:
-        if not request_repo:
-            active = (session or {}).get("active_project")
-            if active:
-                request_repo = active
-            else:
-                return configured_repo
-        if is_path_form_repo(request_repo):
-            raise PlatformError(
-                "repo.invalid_identifier",
-                "repo 仅接受逻辑 project_id 或省略（落会话活动项目/服务端绑定存储），文件系统路径形态一律拒绝",
-                details={"repo": request_repo},
-            )
-        builtin_pid = project_metadata(configured_repo)
-        if builtin_pid and request_repo == builtin_pid:
-            return configured_repo
-        record = project_store.get_project(request_repo)
-        if record is None:
-            raise NotFoundError(
-                "repo.not_found",
-                f"unknown repository project_id: {request_repo}",
-                details={"repo": request_repo, "bound_project_id": builtin_pid},
-            )
-        if record.get("status") == "disabled":
-            raise PlatformError(
-                "project.disabled",
-                f"project {request_repo} is disabled; all reads and writes are rejected",
-                exit_code=3,
-                details={"project_id": request_repo},
-            )
-        clone = project_store.ensure_clone(record)
-        project_store.fetch_integrate(clone, for_write=for_write)
-        return str(clone)
     if not request_repo:
+        active = (session or {}).get("active_project")
+        if active:
+            request_repo = active
+        elif configured_repo:
+            return configured_repo
+        else:
+            raise PlatformError(
+                "repo.no_active_project",
+                "未配置默认项目：请先在 /projects 注册或切换活动项目，"
+                "或服务端以 --repo/SIGNET_STATE_REPO 绑定默认项目",
+            )
+    if configured_repo and is_path_form_repo(request_repo):
         raise PlatformError(
-            "git.not_repository",
-            "未指定状态仓库：请在请求中提供 repo，或服务端以 SIGNET_STATE_REPO 启动",
+            "repo.invalid_identifier",
+            "repo 仅接受逻辑 project_id 或省略（落会话活动项目/服务端绑定存储），文件系统路径形态一律拒绝",
+            details={"repo": request_repo},
         )
-    return request_repo
+    if not configured_repo and is_path_form_repo(request_repo):
+        # 老部署兼容：未绑定服务维持本地仓直用语义（--repo 降级为可选便利项）
+        return request_repo
+    # #84（T33 v2）：内置概念退役——显式 pid 一律走注册表克隆路由（无
+    # 内置直返分支）；绑定仓仅为省略 repo 且无活动项目时的
+    # 无类型「默认项目指针」（见上分支）。
+    bound_pid = project_metadata(configured_repo) if configured_repo else None
+    record = project_store.get_project(request_repo)
+    if record is None:
+        raise NotFoundError(
+            "repo.not_found",
+            f"unknown repository project_id: {request_repo}",
+            details={"repo": request_repo, "bound_project_id": bound_pid},
+        )
+    if record.get("status") == "disabled":
+        raise PlatformError(
+            "project.disabled",
+            f"project {request_repo} is disabled; all reads and writes are rejected",
+            exit_code=3,
+            details={"project_id": request_repo},
+        )
+    clone = project_store.ensure_clone(record)
+    if for_write:
+        # #81（T33 v2）：读路径零网络——读请求不再每请求 fetch；写前对齐强一致
+        # 不回退（fetch 失败 git.fetch_failed 拒写零半态）。
+        project_store.fetch_integrate(clone, for_write=True)
+    return str(clone)
 
 
 def request_context(request):
@@ -139,7 +153,8 @@ def task_repository(app_ctx, request, task_id, repo_value, for_write=False):
                     exit_code=3,
                     details={"project_id": found_pid},
                 )
-        project_store.fetch_integrate(found, for_write=for_write)
+        if for_write:
+            project_store.fetch_integrate(found, for_write=True)
         return str(found)
     raise NotFoundError("task.not_found", f"task does not exist: {task_id}")
 
@@ -181,7 +196,8 @@ def page_session(request):
 async def _pat_target_project(app_ctx, request, context):
     """PAT 项目边界裁决的目标项目解析：/api/projects/{pid} 路径段 → repo 查询
     参数 → JSON 体 project_id/repo（sync/PAT 通道体均为 JSON；credentials/remove
-    体的 repo 为凭据种类 state|code，不作项目解析）→ 会话活动项目 → 内置项目。
+    体的 repo 为凭据种类 state|code，不作项目解析）→ 会话活动项目 → 默认项目
+    指针（绑定仓项目）。
     未知/路径形态返回原值由下游钉名错误处理（边界裁决只比对注册表已知项目）。"""
     configured_repo = app_ctx.configured_repo
     path = request.url.path
@@ -203,9 +219,9 @@ async def _pat_target_project(app_ctx, request, context):
     if not repo:
         repo = (context.get("active_project") or "").strip()
     if not repo and configured_repo:
-        builtin_pid = project_metadata(configured_repo)
-        if builtin_pid:
-            repo = builtin_pid
+        bound_pid = project_metadata(configured_repo)
+        if bound_pid:
+            repo = bound_pid
     return repo or None
 
 
@@ -263,20 +279,19 @@ def _page_project_context(app_ctx, session):
     if current_id:
         current = project_store.get_project(current_id)
     if current is None and app_ctx.configured_repo:
-        builtin_pid = project_metadata(app_ctx.configured_repo)
-        if builtin_pid:
-            current = project_store.get_project(builtin_pid)
+        bound_pid = project_metadata(app_ctx.configured_repo)
+        if bound_pid:
+            current = project_store.get_project(bound_pid)
     return {"current": current, "projects": project_store.list_projects()}
 
 
 def _project_recent_events(app_ctx, record, limit=5):
-    repository = app_ctx.configured_repo
-    if not record.get("builtin"):
-        try:
-            repository = project_store.ensure_clone(record)
-            project_store.fetch_integrate(repository, for_write=False)
-        except PlatformError:
-            repository = None
+    # #84（T33 v2）：内置特判清除（全项目同一克隆通道）；
+    # #81（T33 v2）：读路径零网络（不 fetch，服务本地克隆现状）。
+    try:
+        repository = project_store.ensure_clone(record)
+    except PlatformError:
+        repository = None
     if repository is None:
         return []
     return readmodel.recent_events(repository, limit=limit)
@@ -299,37 +314,19 @@ def _require_project_record(project_id):
 
 
 def _require_mutable_project(project_id):
-    record = _require_project_record(project_id)
-    if record.get("builtin"):
-        raise PlatformError(
-            "project.builtin_protected",
-            "内置项目（平台自身）不可停用、不可改绑、不可删凭据",
-            exit_code=3,
-            details={"project_id": project_id},
-        )
-    return record
+    # #84（T33 v2）：内置概念退役——全项目同一套生命周期（启停/改绑/凭据删除
+    # 不再豁免），原内置保护错误码随之退役。
+    return _require_project_record(project_id)
 
 
 def _apply_git_credential_events(app_ctx, project_id, credentials, actor):
     """configure 携 credentials upsert：写凭据存储 + git_credential.configured
     三键事件落该项目状态仓（秘密只写不回显）。
 
-    T24/REQ-7（AC-08）：内置项目事件直落服务端绑定仓（绑定仓即内置项目权威
-    状态仓，无服务端克隆、无 push）；非内置项目维持克隆通道。"""
+    #84（T33 v2）：内置直落绑定仓通道退役——全项目统一克隆通道（事件落
+    服务端克隆并 push 到该项目 state_repo）；T24/REQ-7（AC-08）的内置
+    直落语义随内置概念一并退役。"""
     record = _require_project_record(project_id)
-    if record.get("builtin") and app_ctx.configured_repo:
-        repository = app_ctx.configured_repo
-        for repo_kind in ("state", "code"):
-            entry = credentials.get(repo_kind)
-            if entry is None:
-                continue
-            project_store.upsert_git_credential(project_id, repo_kind, entry["method"], entry.get("secret"))
-            record_pat_event(repository, "git_credential.configured", actor, {
-                "project_id": project_id,
-                "repo": repo_kind,
-                "method": entry["method"],
-            })
-        return
     repository = project_store.ensure_clone(record)
     project_store.fetch_integrate(repository, for_write=True)
     for repo_kind in ("state", "code"):

@@ -139,15 +139,20 @@ def _project_switcher(project_ctx):
         "<code>{pid}</code> {name}{badge}</form>".format(
             pid=html.escape(str(item.get("project_id") or "")),
             name=html.escape(str(item.get("name") or "")),
-            badge="（内置）" if item.get("builtin") else ("（停用）" if item.get("status") == "disabled" else ""),
+            badge="（停用）" if item.get("status") == "disabled" else "",
         )
         for item in projects
     ) or '<p class="muted">（尚未注册任何项目）</p>'
+    clear_form = (
+        '<form method="post" action="/projects/clear" class="switch-form">'
+        '<button class="btn" type="submit">清除活动项目</button></form>'
+    ) if current else ""
     return (
         '<span class="project-switch">项目 <code>{current}</code>'
         '<details><summary>切换</summary><div class="switch-list">{rows}</div></details>'
+        "{clear_form}"
         "</span>"
-    ).format(current=html.escape(current_name), rows=rows)
+    ).format(current=html.escape(current_name), rows=rows, clear_form=clear_form)
 
 
 def _page(title, user, active, body, project_ctx=None):
@@ -302,6 +307,14 @@ def render_guide():
         "<p>下载 <a href=\"/api/client/download\" download>signet-client zip（GET /api/client/download）</a>"
         "——匿名可达的版本化薄客户端包（双角色 CLI 入口 + 公共客户端模块 + 空 workspaces 骨架）；"
         "解压到本机任意目录，设环境变量 <code>SIGNET_BASE_URL</code> 指向平台地址即可使用。</p></div>"
+        "<div class=\"card\"><h2>首次部署：注册并切换活动项目</h2>"
+        "<p>平台以多项目注册表运行：服务首次启动后（未绑定默认项目时）请先在 "
+        "<a href=\"/projects\">/projects</a> 注册项目并切换活动项目（注册支持远端 "
+        "URL 与本地路径形态）——未注册前省略 repo 的请求会收到引导性错误 "
+        "<code>repo.no_active_project</code>；已绑定默认项目的老部署跳过本步。"
+        "顶栏切换器可随时切换或清除活动项目（清除后省略 repo 回退绑定/引导语义）；"
+        "读路径零网络——项目详情页的「同步项目」按钮显式与远端对齐，"
+        "上次同步时间见项目详情。</p></div>"
         "<div class=\"card\"><h2>第一步：获取 skill</h2>"
         "<p>下载 <a href=\"/api/skill\" download=\"SKILL.md\">SKILL.md（GET /api/skill）</a>"
         "：平台唯一事实源的当前"
@@ -354,19 +367,21 @@ def render_overview(user, snapshot, project_ctx=None):
         html.escape(user),
     )
     current = (project_ctx or {}).get("current") or {}
+    current_name = str(current.get("name") or "").strip()
+    # #83（T33 v2）：概况页标题跟随活动项目（/guide、登录页平台级品牌不动）。
+    overview_title = f"{current_name} 概况" if current_name else "平台概况"
     project_card = (
         "<section class=\"card\"><h2>当前项目</h2>"
-        "<p>名称：{}　标识：<code>{}</code>　状态：{}　内置：{}</p>"
+        "<p>名称：{}　标识：<code>{}</code>　状态：{}</p>"
         "<p class=\"muted\">顶栏切换器可切换活动项目；项目注册与凭据管理见 <a href=\"/projects\">项目页</a>。</p>"
         "</section>"
     ).format(
         html.escape(str(current.get("name") or "-")),
         html.escape(str(current.get("project_id") or "-")),
         html.escape(str(current.get("status") or "-")),
-        "是" if current.get("builtin") else "否",
     )
     body = (
-        "<h1>signet 平台概况</h1>"
+        f"<h1>{html.escape(overview_title)}</h1>"
         f"<p class=\"muted\">{header_note}</p>"
         f"{project_card}"
         f"<h2>任务计数</h2><div class=\"stat-row\">{counts_items}</div>"
@@ -376,7 +391,7 @@ def render_overview(user, snapshot, project_ctx=None):
         "<p class=\"muted\">最近事件仅放人读摘要；完整故事（报告 / 判据 / commit / 理由）"
         "见任务详情页的事件时间线。</p>"
     )
-    return _page("signet 概况", user, "overview", body, project_ctx=project_ctx)
+    return _page(overview_title, user, "overview", body, project_ctx=project_ctx)
 
 
 def render_requirements(user, entries, project_ctx=None):
@@ -907,8 +922,8 @@ def render_projects(user, projects, error=None, project_ctx=None):
         "<label>状态仓凭据（可选，密码只写不回显）：<input type=\"password\" name=\"state_credential\"></label>"
         "<label>代码仓凭据（可选，密码只写不回显）：<input type=\"password\" name=\"code_credential\"></label>"
         "<button class=\"btn\" type=\"submit\">注册项目</button>"
-        "<p class=\"hint\">远端仓 URL 形态（^[a-z][a-z0-9+.-]*:// 或 scp-like git@host:path）由人事先创建；"
-        "平台不代建远端仓，代码仓全程零写。</p>"
+        "<p class=\"hint\">远端仓 URL 形态（^[a-z][a-z0-9+.-]*:// 或 scp-like git@host:path）或本地路径形态"
+        "（#84 起：本地既有仓可引入为普通项目）由人事先创建；平台不代建远端仓，代码仓全程零写。</p>"
         "</form></section>"
         "<section class=\"card\"><h2>项目列表</h2>" + table + "</section>"
     )
@@ -923,9 +938,7 @@ def _project_ops_cell(item):
         '<button class="btn" type="submit">切换</button></form>'.format(pid),
         '<a href="/projects/{}">配置</a>'.format(pid),
     ]
-    if item.get("builtin"):
-        ops.append('<span class="muted">内置</span>')
-    elif item.get("status") == "disabled":
+    if item.get("status") == "disabled":
         ops.append(
             '<form method="post" action="/projects/{}/enable" class="switch-form">'
             '<button class="btn" type="submit">启用</button></form>'.format(pid)
@@ -967,9 +980,7 @@ def render_project_detail(user, record, credentials, events, notice=None, projec
         )
         for event in (events or [])
     ) or "<li>无</li>"
-    if record.get("builtin"):
-        lifecycle = '<p class="muted">内置项目（平台自身）：不可停用、不可改绑（409 project.builtin_protected）。</p>'
-    elif record.get("status") == "disabled":
+    if record.get("status") == "disabled":
         lifecycle = (
             '<form method="post" action="/projects/{}/enable" class="switch-form">'
             '<button class="btn" type="submit">启用</button></form>'.format(pid)
@@ -983,19 +994,19 @@ def render_project_detail(user, record, credentials, events, notice=None, projec
         "<h1>项目详情 <code>{}</code></h1>".format(pid)
         + notice_block
         + "<section class=\"card\"><h2>项目信息</h2>"
-        "<p>名称：{}　状态：{}　内置：{}　owner：{}　创建：{}</p>"
-        "<p>状态仓：<code>{}</code></p><p>代码仓：<code>{}</code></p></section>".format(
+        "<p>名称：{}　状态：{}　owner：{}　创建：{}</p>"
+        "<p>状态仓：<code>{}</code></p><p>代码仓：<code>{}</code></p>"
+        "<p>上次同步：{}</p></section>".format(
             html.escape(str(record.get("name") or "")),
             _req_status_badge(record.get("status")),
-            "是" if record.get("builtin") else "否",
             html.escape(str(record.get("owner") or "-")),
             html.escape(str(record.get("created_at") or "-")),
             html.escape(str(record.get("state_repo") or "")),
             html.escape(str(record.get("code_repo") or "")),
+            html.escape(str(record.get("last_sync_at") or "（尚未同步）")),
         )
         + "<section class=\"card\"><h2>配置</h2>"
-        + ('<p class="muted">内置项目不可配置。</p>' if record.get("builtin") else
-           "<form method=\"post\" action=\"/projects/{}/configure\">".format(pid)
+        + ("<form method=\"post\" action=\"/projects/{}/configure\">".format(pid)
            + "<label>项目名称：<input name=\"name\" value=\"{}\"></label>".format(
                html.escape(str(record.get("name") or "")))
            + "<button class=\"btn\" type=\"submit\">保存配置</button>"
@@ -1007,7 +1018,12 @@ def render_project_detail(user, record, credentials, events, notice=None, projec
         "<section class=\"card\"><h2>项目凭据</h2>" + credential_table
         + "<p class=\"muted\">凭据区仅列元数据：API PAT 不含令牌明文（平台侧只存散列）；"
           "服务端 Git 凭据只列 method，秘密存服务端数据目录、不进状态仓。</p></section>"
-        "<section class=\"card\"><h2>生命周期</h2>" + lifecycle + "</section>"
+        "<section class=\"card\"><h2>同步</h2>"
+        + '<form method="post" action="/projects/{}/sync" class="switch-form">'
+          '<button class="btn" type="submit">同步项目</button></form>'.format(pid)
+        + '<p class="hint">显式与远端对齐（写前对齐同口径强一致，失败 git.fetch_failed）；'
+          '读路径零网络，页面数据为本地克隆现状，上次同步时间见项目信息卡。</p></section>'
+        + "<section class=\"card\"><h2>生命周期</h2>" + lifecycle + "</section>"
         "<section class=\"card\"><h2>最近事件</h2><ul class=\"feed\">" + event_items + "</ul></section>"
     )
     return _page("signet 项目详情", user, "projects", body, project_ctx=project_ctx)

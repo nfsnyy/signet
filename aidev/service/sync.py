@@ -119,7 +119,15 @@ def _synchronize_core(repository, proposals, evidence_lookup, actor, push, works
         proposals.sort(key=lambda item: (str(item.get("created_at") or ""), str(item.get("proposal_id") or "")))
         events_file = event_path(repository)
         existing_events = read_jsonl(events_file)
-        processed = {item.get("proposal_id") for item in existing_events if item.get("proposal_id")}
+        # #78（T33）：duplicate 判定收窄为「已受理事件」——proposal.rejected 拒绝
+        # 事件不占用 processed，被拒提案在窗口条件满足后可补收（重估）；已受理
+        # 提案的幂等语义不回退（T32 close 实证：修门前拒绝事件使旧提案永远
+        # duplicate 不可补收，提案 c025873e 两次 sync 均 duplicate、零新事件）。
+        processed = {
+            item.get("proposal_id")
+            for item in existing_events
+            if item.get("proposal_id") and item.get("event_type") != "proposal.rejected"
+        }
         new_events = []
         results = list(presorted_results or [])
         changed_tasks = {}

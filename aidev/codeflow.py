@@ -63,12 +63,14 @@ def merge_worktree_dir(task_id):
 
 def task_code_class(metadata, record):
     """T24/REQ-7：任务 code_class 生效判定——frontmatter 显式旗标优先；旗标缺席时
-    迁移口径：非内置项目已钉扎任务按 T18 现行语义视同 true，内置任务视同 false
-    （在飞任务行为不变）。"""
+    迁移口径：已钉扎任务按 T18 现行语义视同 true（#84（T33 v2）：内置概念退役，
+    原内置任务视同 false 的迁移默认随之退役；code_repo 留空记录由
+    code_task_context 守住不成代码闭环，ship/attest 维持现语义——裁决项-3
+    推荐口径）。"""
     flag = metadata.get("code_class")
     if flag is not None:
         return bool(flag)
-    return not record.get("builtin")
+    return True
 
 
 def explicit_code_class(metadata):
@@ -80,10 +82,10 @@ def explicit_code_class(metadata):
 def code_task_context(repository, metadata):
     """代码闭环任务（spec_pin 非空且 code_class 生效为真）→ (project_id, record)；否则 None。
 
-    code_repo_id 恰为任务所属 project_id（T17 一项目一 code_repo）；T24/REQ-7 起内置
-    项目同机制（record.code_repo 取状态仓 project.json 的 code_repo 字段，URL 形态
-    远端，缺席即无推送目标、不成闭环）；code_class=false 与未钉扎起草任务返回 None
-    （维持五段报告与无 ship close）。"""
+    code_repo_id 恰为任务所属 project_id（T17 一项目一 code_repo）；record.code_repo
+    取项目记录 code_repo 字段（URL/本地路径形态远端，缺席即无推送目标、不成闭环）；
+    code_class=false 与未钉扎起草任务返回 None（维持五段报告与无 ship close）。
+    #84（T33 v2）：内置特判退役，闭环判定只看 code_repo 是否留空。"""
     if not isinstance(metadata, dict) or not isinstance(metadata.get("spec_pin"), dict):
         return None
     project_id = project_store.project_id_for_repository(repository)
@@ -94,7 +96,9 @@ def code_task_context(repository, metadata):
         return None
     if not task_code_class(metadata, record):
         return None
-    if record.get("builtin") and not str(record.get("code_repo") or "").strip():
+    # #84（T33 v2）：闭环判定与内置概念解耦——code_repo 留空即无推送目标、不成
+    # 闭环（迁移期口径：ship/attest 维持现语义，真 code_repo 推送另立任务）。
+    if not str(record.get("code_repo") or "").strip():
         return None
     return project_id, record
 
@@ -326,14 +330,15 @@ def reconcile_source_pin(metadata, submitted_code):
 def check_verify_attestation(metadata, document, code_context=None):
     """T24/REQ-6（AC-04）+ T27/REQ-6（#55）：verify results 的 code attest 段对账（fail-closed）。
 
-    - 显式 code_class=true 且闭环（code_task_context 非空，T27/REQ-6：builtin 无
-      code_repo 豁免——required 判定与 code_task_context 对齐）的任务：results 必携
+    - 显式 code_class=true 且闭环（code_task_context 非空，T27/REQ-6：code_repo
+      留空豁免——required 判定与 code_task_context 对齐）的任务：results 必携
       恰三键 code 段（code_repo_id/branch/commit_hash 非空字符串），缺失/畸形 →
       400 verify.code_attestation_required；与 code_submission 钉扎不符 → 409
       verify.source_commit_mismatch（保持 Implemented、零验收事件）。
-    - builtin 无 code_repo 的任务即使显式 code_class=true：豁免 attest（verify
+    - code_repo 留空的任务即使显式 code_class=true：豁免 attest（verify
       results 无 code 段全链路可验收），但携 code 段仍 400
-      verify.code_attestation_unexpected（不能携的禁携）。
+      verify.code_attestation_unexpected（不能携的禁携）。（#84（T33 v2）：
+      原内置豁免改按 code_repo 留空判定，语义不变。）
     - 迁移视同 true 的任务（旗标缺席）：attest 随件则同口径对账，缺席走 T18 旧径
       （在飞任务行为不变）。
     - 非代码任务携 code 段 → 400 verify.code_attestation_unexpected（防误钉）。

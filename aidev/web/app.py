@@ -35,8 +35,9 @@ def create_app(default_repo=None):
     authn.ensure_data_dir()
     if configured_repo:
         configured_repo = str(Path(configured_repo).resolve())
-        # T17 启动自检：绑定仓登记/核对为内置项目（注册表恰一个 builtin）。
-        project_store.ensure_builtin(configured_repo)
+        # T17 启动自检；#84（T33 v2）自举改造：绑定仓登记/核对为普通项目记录
+        # （默认项目指针的注册表化身），既有内置记录启动即迁移。
+        project_store.ensure_bound_project(configured_repo)
     # 文档路由（/openapi.json、/docs、/docs/oauth2-redirect、/redoc）由
     # routes_core 以模块级处理器注册（FastAPI.setup 的默认实现是闭包，
     # 关闭默认项以保持目标形态；响应行为与基线默认实现逐字一致）。
