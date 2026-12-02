@@ -18,3 +18,4 @@
 | sigt 验签失败（agent 报来） | 基本是复制折行——重铸重发（见 command-templates.md「sigt 重铸」），内容不变 |
 | `ship.code_repo_required` | 未 export SIGNET_CODE_REPO（迁移期旧名 SIGNET_PLATFORM_REPO 兼容） |
 | 8000 端口杀不掉（Git Bash `kill` 报 No such process 但端口仍占用） | Windows-only 处置：Windows 原生进程用 `taskkill //PID <pid> //F`（Git Bash 里 kill 对非 MSYS 进程无效）；Linux 宿主无此坑，`kill <pid>`（顽固时 `kill -9 <pid>`）即可 |
+| 移植类工作（新 OS 部署/跨 OS 执行面变更/凭证权限路径语义改动） | 先照状态仓 hints.md「OS 移植核查清单」六维 grep 再动手（专有 API/环境变量/权限位/路径大小写/分隔符行尾/可执行解析），命中按「本案修/§15 登记/无需动+理由」分流——T35 教训：#89 只 grep Windows 专有 API 漏 POSIX 权限位，askpass 执行位缺口流到部署现场才爆 |
