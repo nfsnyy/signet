@@ -296,8 +296,13 @@ def _validate_schema_subset(schema, where):
     if unknown:
         _interfaces_invalid(f"{where} has unsupported schema keywords: {sorted(unknown)}")
     schema_type = schema.get("type")
-    if schema_type is not None and schema_type not in SCHEMA_SUBSET_TYPES:
-        _interfaces_invalid(f"{where}.type must be one of {sorted(SCHEMA_SUBSET_TYPES)}")
+    if schema_type is not None:
+        if not isinstance(schema_type, str):
+            _interfaces_invalid(
+                f"{where}.type must be a single type name; union/nullable forms such as "
+                f"[\"object\", \"null\"] are not supported here")
+        if schema_type not in SCHEMA_SUBSET_TYPES:
+            _interfaces_invalid(f"{where}.type must be one of {sorted(SCHEMA_SUBSET_TYPES)}")
     required = schema.get("required")
     properties = schema.get("properties")
     if required is not None:
@@ -351,6 +356,10 @@ def validate_interfaces(interfaces):
     version = interfaces.get("version")
     if not isinstance(version, int) or isinstance(version, bool) or version != 1:
         _interfaces_invalid("interfaces.version must be 1")
+    for key in ("endpoints", "forms", "events"):
+        if interfaces.get(key) is None:
+            _interfaces_invalid(
+                f"interfaces.{key} is required and must be a list (an empty list is allowed)")
     endpoints = interfaces.get("endpoints")
     if endpoints is not None:
         if not isinstance(endpoints, list):
