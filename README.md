@@ -26,7 +26,7 @@ python -m aidev.web.server --port 8000                      # 零绑仓启动（
 python -m aidev.web.server --port 8000 --repo <状态仓路径>   # 可选：绑定默认项目（老部署兼容）；代码变更重启后生效
 ```
 
-- 启动**不以绑仓为前置**：无 `--repo` 启动后，按引导在 `/projects` 注册项目并切换活动项目即可开工——省略 `repo` 的请求先落会话**活动项目**（注册表克隆），再落绑定仓，或按任务 id 在注册表内全局检索（带项目边界）；未绑定宿主无活动项目时报引导性错误 `repo.no_active_project`。`--repo` 启动参数（或 `SIGNET_STATE_REPO` 环境变量）为**可选**便利项：绑定默认项目的状态仓（无类型语义的「默认项目指针」），老部署兼容；请求带显式 `repo=<project_id>` 时尊重请求，未绑定宿主上显式路径形态 repo 维持老部署本地仓直用语义。注册项目支持远端 URL 与本地路径形态；读路径零网络——页面数据为本地克隆现状，「同步项目」动作（项目页按钮或 `POST /api/projects/{pid}/sync`）显式与远端对齐，上次同步时间见项目详情；顶栏切换器可清除活动项目（清除后省略 repo 回退绑定/引导语义）。平台仓代码变更后**必须重启服务**才生效。
+- 启动**不以绑仓为前置**：无 `--repo` 启动后，按引导在 `/projects` 注册项目并切换活动项目即可开工——省略 `repo` 的请求按定稿优先级解析（REQ-11）：显式 `repo` 参数 > sigt 的 repo 声明（凭票请求）> 会话**活动项目**（注册表克隆）> 绑定仓，或按任务 id 在注册表内全局检索（带项目边界）；未绑定宿主无 sigt.repo 且无活动项目时报引导性错误 `repo.no_active_project`。`--repo` 启动参数（或 `SIGNET_STATE_REPO` 环境变量）为**可选**便利项：绑定默认项目的状态仓（无类型语义的「默认项目指针」），老部署兼容；请求带显式 `repo=<project_id>` 时尊重请求，未绑定宿主上显式路径形态 repo 维持老部署本地仓直用语义。注册项目支持远端 URL 与本地路径形态；读路径零网络——页面数据为本地克隆现状，「同步项目」动作（项目页按钮或 `POST /api/projects/{pid}/sync`）显式与远端对齐，上次同步时间见项目详情；顶栏切换器可清除活动项目（清除后省略 repo 回退绑定/引导语义）。平台仓代码变更后**必须重启服务**才生效。
 - `SIGNET_PLATFORM_REPO` 与绑定无关：仅供 runner/CLI 定位**被测代码**（平台仓工作副本），服务端不把它当状态仓。
 - 存活探针：`GET /api/health` 返回 `{"status": "ok"}`，公开无鉴权。
 - 除 `/api/health`、`/api/login`、`/guide`、规范/客户端下载等匿名面外，全部 `/api/*` 端点一律要求凭据：无凭据/坏凭据返回 401 JSON。凭据形态三选一：`Authorization: Bearer` 会话令牌、Bearer PAT（`pat-` 前缀）、sigt 能力令牌（任务绑定面）。
@@ -63,7 +63,7 @@ CLI 以如下顺序确定服务地址：
 2. `~/.signet/client.json` 中的 `base_url`。
 3. 默认 `http://127.0.0.1:8000`。
 
-`--repo` 参数只接受**逻辑 project_id** 或省略——省略先落会话活动项目、再落服务端绑定仓（未绑定宿主无活动项目时报引导性错误 `repo.no_active_project`）；绑定宿主上文件系统路径形态一律 400 `repo.invalid_identifier`，未绑定宿主维持老部署本地仓直用。
+`--repo` 参数只接受**逻辑 project_id** 或省略——省略按定稿优先级解析（REQ-11）：sigt 的 repo 声明（凭票请求）> 会话活动项目 > 服务端绑定仓（未绑定宿主两皆无时报引导性错误 `repo.no_active_project`）；绑定宿主上文件系统路径形态一律 400 `repo.invalid_identifier`，未绑定宿主维持老部署本地仓直用。operator 租约救济双动词 `release-lease`/`renew-lease`（REQ-11）经单端点动作体 `POST /api/tasks/{id}/lease`（release 落 lease.released、renew 落 lease.renewed 顺延 24h，仅本人交互登录）。
 
 ## 任务生命周期
 

@@ -91,6 +91,11 @@ def resolve_repo(app_ctx, request_repo, for_write=False, session=None):
     # 内置直返分支）；绑定仓仅为省略 repo 且无活动项目时的
     # 无类型「默认项目指针」（见上分支）。
     bound_pid = project_metadata(configured_repo) if configured_repo else None
+    if configured_repo and bound_pid and request_repo == bound_pid:
+        # N1 同根修（REQ-11/裁定-7）：显式 pid=绑定仓自身 project_id 与省略 repo
+        # 同口径——直返绑定存储，不再走注册表克隆路由（克隆滞后即 task.not_found
+        # 的两口径分裂点）。
+        return configured_repo
     record = project_store.get_project(request_repo)
     if record is None:
         raise NotFoundError(
@@ -118,14 +123,35 @@ def request_context(request):
     return getattr(request.state, "auth", None)
 
 
+def _sigt_declared_repo(app_ctx, context):
+    """REQ-11（裁定-2）：sigt 的 repo 声明作为项目解析输入（优先级=显式 repo 参数
+    > sigt.repo > 会话活动项目 > 绑定默认）。返回可入 resolve_repo 的逻辑 id；
+    路径形态（兼容旧 sigt）与绑定仓一致时归一为省略（落绑定存储），不一致时
+    返回 None（不消费，维持旧回退面）。"""
+    if not isinstance(context, dict) or context.get("kind") != "sigt":
+        return None
+    declared = (context.get("repo") or "").strip()
+    if not declared:
+        return None
+    if is_path_form_repo(declared):
+        configured_repo = app_ctx.configured_repo
+        if configured_repo and declared == str(Path(configured_repo).resolve()):
+            return None
+        return None
+    return declared
+
+
 def task_repository(app_ctx, request, task_id, repo_value, for_write=False):
     """任务端点 repo 定位：显式 repo → 该项目内必须存在（跨项目读 → 404
-    task.not_found）；省略 → 活动/绑定存储优先，未命中按注册表克隆检索
-    （项目 A 的任务经省略 repo 的写动词/claims 可达，B 上下文显式读仍 404）。
+    task.not_found）；省略 → sigt.repo 声明（REQ-11 权威通道）→ 活动/绑定存储
+    优先，未命中按注册表克隆检索（项目 A 的任务经省略 repo 的写动词/claims
+    可达，B 上下文显式读仍 404）。
     全局定位命中后同样执行项目状态/凭据边界（AC-03/AC-09）：定位项目停用
     → 409 project.disabled（读写一律，先于任何读写副作用）；PAT 定位到绑定
     项目之外 → 403 authz.project_denied（先边界后状态，与中间件同序）。"""
     context = request_context(request)
+    if not (repo_value or "").strip():
+        repo_value = _sigt_declared_repo(app_ctx, context)
     if repo_value:
         repository = resolve_repo(app_ctx, repo_value, for_write=for_write, session=context)
         if not task_path(repository, task_id).is_file():

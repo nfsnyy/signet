@@ -89,7 +89,8 @@ class DocPutBody(BaseModel):
 
 
 class EnhancementBody(ActorValidatingModel):
-    workspace: str
+    workspace: str | None = None
+    repo: str | None = None
     actor: str | None = None
     on_behalf_of: str | None = None
     title: str
@@ -97,7 +98,8 @@ class EnhancementBody(ActorValidatingModel):
 
 
 class CollabSendBody(ActorValidatingModel):
-    workspace: str
+    workspace: str | None = None
+    repo: str | None = None
     actor: str | None = None
     on_behalf_of: str | None = None
     summary: str
@@ -110,11 +112,21 @@ class CollabSendBody(ActorValidatingModel):
 
 
 class CollabAnswerBody(ActorValidatingModel):
-    workspace: str
+    workspace: str | None = None
+    repo: str | None = None
     actor: str | None = None
     on_behalf_of: str | None = None
     action: str
     note: str | None = None
+
+
+class LeaseBody(ActorValidatingModel):
+    """REQ-11/裁定-4：operator 租约救济动作体（release/renew）。"""
+
+    action: str
+    repo: str | None = None
+    actor: str | None = None
+    on_behalf_of: str | None = None
 
 
 class RepositoryBody(ActorValidatingModel):

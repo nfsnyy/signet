@@ -11,10 +11,10 @@ import re
 from pathlib import Path
 
 from .. import authn, distribution
-from ..errors import NotFoundError, PlatformError
+from ..errors import AuthorizationError, NotFoundError, PlatformError
 from ..gitrepo import commit_paths, run_git
 from ..jsonio import atomic_write_bytes
-from .authnz import ok, perform_login, require_user_context
+from .authnz import credentials, ok, perform_login, require_user_context
 from .context import resolve_repo
 from .models import DocPutBody, LoginBody, UserCreateBody, UserPasswordBody
 
@@ -166,10 +166,32 @@ def _state_repo_head(repository):
     return value if head.returncode == 0 and value else None
 
 
-def doc_get_endpoint(request: Request, name: str):
-    context = require_user_context(request)
+def _require_doc_context(request, repo_value):
+    """REQ-11/裁定-5：docs 端点凭据面=user 凭据族（交互 Bearer/cookie + PAT）——
+    sigt 一律 403（doc-put 不给 sigt，doc-get 同族）；PAT 仅限其绑定项目
+    （跨项目 403 authz.project_denied，与读端点边界同序）。"""
+    context = credentials(request)
+    if context["kind"] == "sigt":
+        raise AuthorizationError(
+            "authz.operator_only",
+            "docs endpoints require a user credential (interactive token/cookie or PAT); sigt is not allowed",
+        )
+    if context["kind"] == "pat":
+        pat_project = (context.get("project_id") or "").strip()
+        target = (repo_value or "").strip() or pat_project
+        if pat_project and target and target != pat_project:
+            raise AuthorizationError(
+                "authz.project_denied",
+                "PAT 仅限其绑定项目使用，跨项目一律拒绝",
+            )
+        return context, (pat_project or None)
+    return context, repo_value
+
+
+def doc_get_endpoint(request: Request, name: str, repo: str | None = None):
+    context, repo_value = _require_doc_context(request, repo)
     label = _validate_doc_name(name)
-    repository = Path(resolve_repo(request.app.state.app_ctx, None, session=context))
+    repository = Path(resolve_repo(request.app.state.app_ctx, repo_value, session=context))
     target = repository / label
     if not target.is_file():
         raise NotFoundError("doc.not_found", f"doc 不存在: {label}")
@@ -185,10 +207,10 @@ def doc_get_endpoint(request: Request, name: str):
     return ok(result)
 
 
-def doc_put_endpoint(request: Request, name: str, body: DocPutBody):
-    context = require_user_context(request)
+def doc_put_endpoint(request: Request, name: str, body: DocPutBody, repo: str | None = None):
+    context, repo_value = _require_doc_context(request, repo)
     label = _validate_doc_name(name)
-    repository = resolve_repo(request.app.state.app_ctx, None, for_write=True, session=context)
+    repository = resolve_repo(request.app.state.app_ctx, repo_value, for_write=True, session=context)
     target = Path(repository) / label
     current = target.read_bytes() if target.is_file() else None
     if body.base_sha256 is None:

@@ -87,6 +87,8 @@ whenToUse: 当用户要求我接管/执行 operator 职责（建任务、出派�
 | `user-reset-password` | 远程重置口令（重置即解除停用） | `--user`、`--password` |
 | `user-list` | 远程账号列表 | 无 |
 | `sigt-reissue` | SIGT 重发（确定性重铸：执行者身份服务端派生自最近一次 claim 记录，零账本副作用） | `--task-id`（`--repo` 可省略） |
+| `release-lease` | 租约救济·释放（REQ-11：对 In Progress 任务清空活跃租约，落 lease.released 事件，actor=操作 operator；无活跃租约 409 lease.not_active；仅本人交互登录，编排账号 403） | `--task-id`（`--repo` 可省略） |
+| `renew-lease` | 租约救济·续期（REQ-11：活跃租约 expires_at 顺延 24h，落 lease.renewed 事件；拒止面同 release-lease） | `--task-id`（`--repo` 可省略） |
 | `requirement-closeout` | 需求关账（#76 收口仪仗：confirmed+条目覆盖率 100% 翻 closed；结算门同 API，服务端裁决，仅本人交互登录可过） | `--requirement`、`--repo`（逻辑 id 可省略） |
 | `doc-get` | 白名单文档读取（hints.md / design/<单段名>.md） | `--name` |
 | `doc-put` | 白名单文档带版本更新（base 冲突 409 → 退出码 3） | `--name`、`--file`（`--base-sha256` 缺省仅创建） |

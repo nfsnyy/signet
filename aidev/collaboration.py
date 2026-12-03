@@ -117,6 +117,116 @@ def collab_send(workspace, actor, on_behalf_of, message_type, to_task, summary, 
     return {"message_id": message["message_id"], "type": message_type, "status": "open", "authoritative": False}
 
 
+def collab_send_authoritative(repository, task_id, actor, on_behalf_of, message_type, to_task, summary, details):
+    """REQ-11（F-03 权威通道）：协作消息直写权威账本 discussions/ 归档——与
+    sync 应用面（process_collaboration_sync 新消息分支）事件形态一致
+    （discussion.opened + discussion.received），无工作区的远程纯令牌形态。"""
+    from .gitrepo import commit_paths
+    from .jsonio import append_jsonl
+    from .service.packages import stamp_events
+    repository = Path(repository)
+    path = task_path(repository, task_id)
+    if not path.is_file():
+        raise PlatformError("task.not_found", f"task does not exist: {task_id}")
+    metadata, _ = read_task(path)
+    if message_type not in VALID_TYPES:
+        raise PlatformError("collab.invalid_type", f"type must be one of {sorted(VALID_TYPES)}")
+    if not to_task or to_task == task_id:
+        raise PlatformError("collab.invalid_recipient", "to-task must name another task")
+    if metadata.get("state") in {"Void", "Done"}:
+        raise PlatformError("collab.invalid_state", "a final task cannot send collaboration messages", details={"state": metadata.get("state")})
+    if message_type == "definition-doubt" and metadata.get("state") != "Blocked":
+        raise PlatformError("collab.not_blocked", "definition-doubt requires the sender task to be Blocked first")
+    if not summary or not summary.strip() or not details or not details.strip():
+        raise PlatformError("collab.details_required", "summary and details are required")
+    if not task_path(repository, to_task).is_file():
+        raise PlatformError("task.not_found", f"collaboration target task does not exist: {to_task}")
+    now = utc_now()
+    message = {
+        "message_id": new_id("msg"),
+        "type": message_type,
+        "from_task": task_id,
+        "to_task": to_task,
+        "created_at": now,
+        "created_by": actor,
+        "on_behalf_of": on_behalf_of,
+        "summary": summary,
+        "details": details,
+        "status": "open",
+        "round": 0,
+        "awaiting": to_task,
+        "history": [{"at": now, "by": actor, "action": "sent", "note": summary}],
+    }
+    target = message_archive_path(repository, message["message_id"])
+    write_json(target, message)
+    events_file = event_path(repository)
+    payload = {"message": message}
+    events = [
+        make_event("discussion.opened", task_id, actor, on_behalf_of, None, None, payload=payload, entrypoint="agent"),
+        make_event("discussion.received", to_task, actor, on_behalf_of, None, None, payload=payload, entrypoint="agent"),
+    ]
+    append_jsonl(events_file, stamp_events(repository, events))
+    commit = commit_paths(
+        repository,
+        [target.relative_to(repository), events_file.relative_to(repository)],
+        f"Discussion {message['message_id']}",
+    )
+    return {"message_id": message["message_id"], "type": message_type, "status": "open",
+            "authoritative": True, "commit": commit}
+
+
+def collab_answer_authoritative(repository, message_id, actor, on_behalf_of, action, note, acting_task=None):
+    """REQ-11（F-03 权威通道）：协作应答直写权威账本 discussions/ 归档——状态机
+    与本地 collab_answer 同构，事件形态与 sync 应用面更新分支一致
+    （discussion.answered + discussion.updated）。acting_task=凭据绑定任务
+    （sigt 通道必须涉及该消息且轮到它）。"""
+    from .gitrepo import commit_paths
+    from .jsonio import append_jsonl
+    from .service.packages import stamp_events
+    repository = Path(repository)
+    archive_path = message_archive_path(repository, message_id)
+    if not archive_path.is_file():
+        raise PlatformError("collab.not_found", f"collaboration message does not exist: {message_id}")
+    message = load_message(archive_path, "collab.invalid_message")
+    involved = {message.get("from_task"), message.get("to_task")}
+    if acting_task is not None and acting_task not in involved:
+        raise PlatformError("collab.not_addressed", "message does not involve this task")
+    own_task = acting_task or message.get("awaiting")
+    if message.get("status") != "open":
+        raise PlatformError("collab.invalid_state", "message is already closed", details={"status": message.get("status")})
+    if message.get("awaiting") != own_task:
+        raise PlatformError("collab.not_your_turn", "another task is expected to answer this message", details={"awaiting": message.get("awaiting")})
+    message_type = message.get("type")
+    if action not in ALLOWED_ACTIONS.get(message_type, set()):
+        raise PlatformError("collab.invalid_action", f"{message_type} messages cannot be answered with {action}", details={"allowed": sorted(ALLOWED_ACTIONS.get(message_type, set()))})
+    if action == "counter" and message.get("round", 0) >= 2:
+        raise PlatformError("collab.round_limit", "negotiation exceeded two rounds; escalate instead")
+    if action != "close" and (not note or not note.strip()):
+        raise PlatformError("collab.note_required", f"{action} requires a note")
+    now = utc_now()
+    message["round"] = message.get("round", 0) + 1
+    message["awaiting"] = message["from_task"] if own_task == message["to_task"] else message["to_task"]
+    if action in ACTION_STATUS:
+        message["status"] = ACTION_STATUS[action]
+    message["history"].append({"at": now, "by": actor, "action": action, "note": note or ""})
+    write_json(archive_path, message)
+    events_file = event_path(repository)
+    payload = {"message_id": message_id, "action": action, "status": message["status"],
+               "round": message["round"], "note": note or ""}
+    events = [
+        make_event("discussion.answered", message["to_task"], actor, on_behalf_of, None, None, payload=payload, entrypoint="agent"),
+        make_event("discussion.updated", message["from_task"], actor, on_behalf_of, None, None, payload=payload, entrypoint="agent"),
+    ]
+    append_jsonl(events_file, stamp_events(repository, events))
+    commit = commit_paths(
+        repository,
+        [archive_path.relative_to(repository), events_file.relative_to(repository)],
+        f"Discussion answer {message_id}",
+    )
+    return {"message_id": message_id, "type": message_type, "status": message["status"],
+            "round": message["round"], "authoritative": True, "commit": commit}
+
+
 def collab_answer(workspace, actor, on_behalf_of, message_id, action, note):
     workspace = Path(workspace).resolve()
     metadata, _ = read_task(workspace / "task.md")

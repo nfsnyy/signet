@@ -146,6 +146,84 @@ def last_claim_delegate(repository, task_id):
     return event.get("on_behalf_of") or event.get("actor")
 
 
+def release_lease(repository, task_id, actor):
+    """REQ-11/裁定-4（E-03）：operator 租约救济——释放活跃租约，落 lease.released
+    事件（actor=操作 operator），任务租约清空。无活跃租约一律拒（lease.not_active，
+    零副作用）。"""
+    repository = ensure_repository(repository)
+    path = task_path(repository, task_id)
+    if not path.is_file():
+        raise PlatformError("task.not_found", f"task does not exist: {task_id}")
+    metadata, body = read_task(path)
+    lease = metadata.get("lease")
+    if not lease or not lease_is_active(lease):
+        raise PlatformError("lease.not_active", "task has no active lease to release",
+                            exit_code=3, details={"state": metadata.get("state")})
+    metadata["lease"] = None
+    metadata["updated_at"] = utc_now()
+    event = make_event(
+        "lease.released",
+        task_id,
+        actor,
+        actor,
+        metadata.get("state"),
+        metadata.get("state"),
+        proposal_id=lease.get("proposal_id"),
+        payload={"lease": lease},
+        entrypoint="operator",
+    )
+    events_file = event_path(repository)
+    write_task(path, metadata, body)
+    append_jsonl(events_file, stamp_events(repository, [event]))
+    commit = commit_paths(
+        repository,
+        [path.relative_to(repository), events_file.relative_to(repository)],
+        f"Release lease {task_id}",
+    )
+    return {"task_id": task_id, "lease": None, "released": True,
+            "authoritative": True, "commit": commit}
+
+
+def renew_lease(repository, task_id, actor):
+    """REQ-11/裁定-4（E-03）：operator 租约救济——续期活跃租约（expires_at 顺延
+    24h），落 lease.renewed 事件（actor=操作 operator）。无活跃租约一律拒
+    （lease.not_active，零副作用）。"""
+    repository = ensure_repository(repository)
+    path = task_path(repository, task_id)
+    if not path.is_file():
+        raise PlatformError("task.not_found", f"task does not exist: {task_id}")
+    metadata, body = read_task(path)
+    lease = metadata.get("lease")
+    if not lease or not lease_is_active(lease):
+        raise PlatformError("lease.not_active", "task has no active lease to renew",
+                            exit_code=3, details={"state": metadata.get("state")})
+    previous_expiry = lease.get("expires_at")
+    lease["expires_at"] = (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    metadata["lease"] = lease
+    metadata["updated_at"] = utc_now()
+    event = make_event(
+        "lease.renewed",
+        task_id,
+        actor,
+        actor,
+        metadata.get("state"),
+        metadata.get("state"),
+        proposal_id=lease.get("proposal_id"),
+        payload={"lease": lease, "previous_expires_at": previous_expiry},
+        entrypoint="operator",
+    )
+    events_file = event_path(repository)
+    write_task(path, metadata, body)
+    append_jsonl(events_file, stamp_events(repository, [event]))
+    commit = commit_paths(
+        repository,
+        [path.relative_to(repository), events_file.relative_to(repository)],
+        f"Renew lease {task_id}",
+    )
+    return {"task_id": task_id, "lease": lease, "lease_expires_at": lease["expires_at"],
+            "renewed": True, "authoritative": True, "commit": commit}
+
+
 def claim_with_sigt(repository, task_id, actor, on_behalf_of=None, sigt_repo=None):
     """sigt 幂等接管 + 续期：直接改写权威账本并提交，响应携带完整任务包。
 

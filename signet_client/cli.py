@@ -182,6 +182,14 @@ def parser_for(role):
         requirement_closeout = subparsers.add_parser("requirement-closeout")
         requirement_closeout.add_argument("--requirement", required=True)
         requirement_closeout.add_argument("--repo")
+        # REQ-11/裁定-4（E-03/§15 #22）：operator 租约救济双动词——服务端单端点
+        # 动作体 POST /api/tasks/{id}/lease（release/renew），仅本人交互登录可过。
+        release_lease_parser = subparsers.add_parser("release-lease")
+        release_lease_parser.add_argument("--task-id", required=True)
+        release_lease_parser.add_argument("--repo")
+        renew_lease_parser = subparsers.add_parser("renew-lease")
+        renew_lease_parser.add_argument("--task-id", required=True)
+        renew_lease_parser.add_argument("--repo")
     else:
         inspect_parser = subparsers.add_parser("handoff-inspect")
         inspect_parser.add_argument("token")

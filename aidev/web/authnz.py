@@ -158,11 +158,14 @@ def authenticate_header(authorization):
 
 
 def pat_path_allowed(method, path):
-    """PAT 接口隔离（AC-02）：仅需求起草三动词端点可达。
+    """PAT 接口隔离（AC-02）：需求起草三动词端点 + REQ-11/裁定-5 docs 端点可达。
 
     POST /api/requirements（create）、POST /api/requirements/{id}（update）、
-    POST /api/requirements/{id}/submission（submit）；confirm 与其余一律 403。
+    POST /api/requirements/{id}/submission（submit）；GET/POST /api/docs/{name}
+    （user 凭据族放开，项目边界由端点裁决）；confirm 与其余一律 403。
     """
+    if path.startswith("/api/docs/") and method in ("GET", "POST"):
+        return True
     if method != "POST":
         return False
     if path == "/api/requirements":

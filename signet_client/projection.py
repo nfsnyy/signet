@@ -235,9 +235,25 @@ def land_projection(workspace, package, token=None, repo=None):
     （该参数自此纯客户端本地使用，不出网）。"""
     return _land_package_files(workspace, package, token=token, repo=repo)
 
+def _sigt_landing_repo(token):
+    """REQ-11（F-04）：落地步项目解析与接管步同口径——sigt 的 repo 声明（逻辑
+    project_id）作为资产/任务包拉取的 repo 查询参数；路径形态（兼容旧 sigt）
+    不透传（服务端路径形态一律 400，维持省略回退面）。"""
+    payload, code, _message = parse_sigt(token)
+    if code or not isinstance(payload, dict):
+        return None
+    candidate = payload.get("repo")
+    if not isinstance(candidate, str) or not candidate.strip():
+        return None
+    candidate = candidate.strip()
+    if ":" in candidate or "/" in candidate or "\\" in candidate:
+        return None
+    return candidate
+
+
 def land_handoff_workspace(workspace, token, package):
     """把 claim --handoff 任务包落地工作区（task.md、工作区附带文件、contract/ 资产、.signet-token）。"""
-    task_id = _land_package_files(workspace, package, sigt=token)
+    task_id = _land_package_files(workspace, package, sigt=token, repo=_sigt_landing_repo(token))
     token_path = Path(workspace) / WORKSPACE_TOKEN_FILE
     token_path.write_text(token + "\n", encoding="utf-8", newline="\n")
     return task_id

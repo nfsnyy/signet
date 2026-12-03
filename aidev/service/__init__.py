@@ -12,6 +12,8 @@ from .claims import (
     collect_expired_leases,
     last_claim_delegate,
     last_claim_event,
+    release_lease,
+    renew_lease,
     sigt_repo_field,
 )
 from .evidence import (
@@ -76,6 +78,7 @@ from .requirements import (
 from .submissions import (
     block,
     enhancement,
+    enhancement_authoritative,
     read_report,
     submit,
     validate_active_lease,
@@ -114,6 +117,7 @@ __all__ = [
     "create_requirement",
     "create_trace_review_task",
     "enhancement",
+    "enhancement_authoritative",
     "evidence_basenames",
     "evidence_manifest",
     "init_repository",
@@ -128,6 +132,8 @@ __all__ = [
     "project_metadata",
     "propagate_pin_invalidation",
     "read_report",
+    "release_lease",
+    "renew_lease",
     "read_requirement",
     "record_pat_event",
     "requirement_body",

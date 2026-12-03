@@ -5,7 +5,7 @@ from fastapi import File, Form, Header, Query, Request, UploadFile
 from fastapi.responses import Response
 
 from .. import authn, readmodel
-from ..collaboration import collab_answer, collab_send
+from ..collaboration import collab_answer, collab_answer_authoritative, collab_send, collab_send_authoritative
 from ..domain import task_path
 from ..errors import AuthorizationError, NotFoundError, PlatformError
 from ..service import (
@@ -16,9 +16,12 @@ from ..service import (
     claim_authoritative,
     claim_with_sigt,
     enhancement,
+    enhancement_authoritative,
     evidence_manifest,
     init_task,
     last_claim_event,
+    release_lease,
+    renew_lease,
     resolve_spec_asset,
     resolve_task_evidence,
     sigt_repo_field,
@@ -36,6 +39,7 @@ from .context import (
     _verify_sigt_project,
     evidence_endpoint_auth,
     request_actor,
+    request_context,
     require_workspace_lease,
     resolve_repo,
     stage_workspace_evidence,
@@ -48,6 +52,7 @@ from .models import (
     CollabSendBody,
     EnhancementBody,
     InitTaskBody,
+    LeaseBody,
     SigtReissueBody,
     check_actor_aliases,
 )
@@ -61,6 +66,7 @@ def register(app):
     app.get("/api/tasks/{task_id}/package")(task_package_endpoint)
     app.get("/api/tasks/{task_id}/events")(events_endpoint)
     app.post("/api/tasks/{task_id}/claims")(claims_endpoint)
+    app.post("/api/tasks/{task_id}/lease")(task_lease_endpoint)
     app.post("/api/tasks/{task_id}/sigt")(task_sigt_reissue_endpoint)
     app.get("/api/tasks/{task_id}/assets/{name:path}")(task_asset_endpoint)
     app.get("/api/tasks/{task_id}/evidence/{name:path}")(task_evidence_endpoint)
@@ -89,7 +95,8 @@ def task_detail_endpoint(request: Request, task_id: str, repo: str | None = None
 
 def status_endpoint(request: Request, task_id: str, workspace: str | None = Query(default=None), repo: str | None = None):
     app_ctx = request.app.state.app_ctx
-    if workspace:
+    context = request_context(request)
+    if workspace and not (isinstance(context, dict) and context.get("kind") == "sigt"):
         workspace_task_id(workspace, task_id)
         return ok({**status(workspace), "task_id": task_id})
     _sigt_task_guard(request, task_id)
@@ -209,6 +216,7 @@ def submission_endpoint(
     workspace: str | None = Form(None),
     actor: str | None = Form(None),
     on_behalf_of: str | None = Form(None),
+    repo: str | None = Form(None),
     report: UploadFile = File(...),
     evidence: list[UploadFile] = File(default=[]),
 ):
@@ -218,18 +226,21 @@ def submission_endpoint(
     with tempfile.TemporaryDirectory(prefix="aidev-web-submit-") as temporary:
         report_path = save_upload(report, temporary, "report.json")
         evidence_paths = [save_upload(item, temporary, "evidence") for item in evidence]
-        if workspace:
+        # REQ-11/裁定-1 双轨：workspace 本地通道仅非 sigt 凭据可用——sigt（纯令牌
+        # 远程形态）一律权威通道，workspace 字段不出网、服务端不读客户端路径。
+        if workspace and context["kind"] != "sigt":
             require_workspace_lease(workspace, task_id, context["actor"])
             evidence_paths = stage_workspace_evidence(evidence_paths, workspace)
             return ok(submit(workspace, context["actor"], context["actor"], report_path, evidence_paths))
         # 无工作区的编排直通：凭据必须是绑定到本任务的 sigt（中间件已做任务匹配），
         # 与 claim_authoritative 对称直接改写权威账本。AC-16：on_behalf_of 记录执行者。
+        # REQ-11（裁定-2）：项目解析=显式 repo 表单字段 > sigt.repo > 活动项目 > 绑定默认。
         if context["kind"] != "sigt":
             raise AuthorizationError(
                 "authz.sigt_required",
                 "submission without a workspace requires a task capability token (sigt)",
             )
-        repository = task_repository(app_ctx, request, task_id, None, for_write=True)
+        repository = task_repository(app_ctx, request, task_id, repo, for_write=True)
         _verify_sigt_project(context, repository)
         if not evidence_paths:
             evidence_paths = [report_path]
@@ -252,11 +263,13 @@ async def blocks_endpoint(request: Request, task_id: str):
                     continue
                 evidence_paths.append(save_upload(upload, temporary, "evidence"))
             evidence_paths = [path for path in evidence_paths if path]
-            if workspace:
+            # REQ-11/裁定-1：workspace 本地通道仅非 sigt 凭据；sigt 一律权威通道。
+            if workspace and context["kind"] != "sigt":
                 require_workspace_lease(str(workspace), task_id, context["actor"])
                 return ok(block(str(workspace), context["actor"], context["actor"], reason, evidence_paths))
             evidence_docs = evidence_manifest(evidence_paths) if evidence_paths else []
-            repository = task_repository(app_ctx, request, task_id, None, for_write=True)
+            repository = task_repository(app_ctx, request, task_id, form.get("repo"), for_write=True)
+            _verify_sigt_project(context, repository)
             return ok(block_authoritative(repository, task_id, context["actor"], reason, evidence_docs))
     try:
         payload = await request.json()
@@ -268,28 +281,85 @@ async def blocks_endpoint(request: Request, task_id: str):
     workspace = payload.get("workspace")
     reason = payload.get("reason") or ""
     evidence_docs = payload.get("evidence") if isinstance(payload.get("evidence"), list) else []
-    if workspace:
+    if workspace and context["kind"] != "sigt":
         require_workspace_lease(str(workspace), task_id, context["actor"])
         return ok(block(str(workspace), context["actor"], context["actor"], reason, []))
-    repository = task_repository(app_ctx, request, task_id, None, for_write=True)
+    repository = task_repository(app_ctx, request, task_id, payload.get("repo"), for_write=True)
+    _verify_sigt_project(context, repository)
     return ok(block_authoritative(repository, task_id, context["actor"], reason, evidence_docs))
 
 
 def enhancements_endpoint(request: Request, task_id: str, body: EnhancementBody):
-    require_workspace_lease(body.workspace, task_id, request_actor(request))
-    return ok(enhancement(body.workspace, request_actor(request), request_actor(request), body.title, body.details))
+    app_ctx = request.app.state.app_ctx
+    context = credentials(request)
+    # REQ-11/裁定-1 双轨：workspace 本地通道仅非 sigt 凭据；sigt/省略 workspace
+    # 一律权威通道（显式 repo > sigt.repo > 活动项目 > 绑定默认，裁定-2）。
+    if body.workspace and context["kind"] != "sigt":
+        require_workspace_lease(body.workspace, task_id, request_actor(request))
+        return ok(enhancement(body.workspace, request_actor(request), request_actor(request), body.title, body.details))
+    repository = task_repository(app_ctx, request, task_id, body.repo, for_write=True)
+    _verify_sigt_project(context, repository)
+    return ok(enhancement_authoritative(
+        repository, task_id, context["actor"], body.on_behalf_of or context["actor"],
+        body.title, body.details))
 
 
 def collaborations_endpoint(request: Request, task_id: str, body: CollabSendBody):
-    workspace_task_id(body.workspace, task_id)
+    app_ctx = request.app.state.app_ctx
+    context = credentials(request)
     message_type = body.type if body.type is not None else body.message_type
     to_task = body.to_task if body.to_task is not None else body.target_task
     details = body.details if body.details is not None else body.body
-    return ok(collab_send(body.workspace, request_actor(request), request_actor(request), message_type, to_task, body.summary, details))
+    if body.workspace and context["kind"] != "sigt":
+        workspace_task_id(body.workspace, task_id)
+        return ok(collab_send(body.workspace, request_actor(request), request_actor(request), message_type, to_task, body.summary, details))
+    repository = task_repository(app_ctx, request, task_id, body.repo, for_write=True)
+    _verify_sigt_project(context, repository)
+    return ok(collab_send_authoritative(
+        repository, task_id, context["actor"], body.on_behalf_of or context["actor"],
+        message_type, to_task, body.summary, details))
 
 
 def collab_answers_endpoint(request: Request, message_id: str, body: CollabAnswerBody):
-    return ok(collab_answer(body.workspace, request_actor(request), request_actor(request), message_id, body.action, body.note))
+    app_ctx = request.app.state.app_ctx
+    context = credentials(request)
+    if body.workspace and context["kind"] != "sigt":
+        return ok(collab_answer(body.workspace, request_actor(request), request_actor(request), message_id, body.action, body.note))
+    acting_task = context.get("task") if context["kind"] == "sigt" else None
+    repository = task_repository(app_ctx, request, acting_task or message_id, body.repo, for_write=True) \
+        if acting_task else _collab_repository(app_ctx, request, body.repo, context)
+    _verify_sigt_project(context, repository)
+    return ok(collab_answer_authoritative(
+        repository, message_id, context["actor"], body.on_behalf_of or context["actor"],
+        body.action, body.note, acting_task=acting_task))
+
+
+def _collab_repository(app_ctx, request, repo_value, context):
+    """协作应答（非 sigt 凭据、无工作区）的仓定位：显式 repo > 会话活动项目 >
+    绑定默认（无任务锚，不经 task_repository 的任务存在性校验）。"""
+    return resolve_repo(app_ctx, repo_value, for_write=True, session=context)
+
+
+def task_lease_endpoint(request: Request, task_id: str, body: LeaseBody):
+    # REQ-11/裁定-4（E-03/§15 #22 合流）：operator 租约救济单端点动作体——
+    # 仅本人交互登录（sigt/PAT 403 authz.operator_only，匿名中间件 401）；
+    # 编排账号（agent-*/spec-*）Bearer 一律 403（REQ-10 门禁族同口径）；
+    # release 落 lease.released（租约清空）、renew 落 lease.renewed（顺延 24h），
+    # 事件 actor=操作 operator；无活跃租约 409 lease.not_active 零副作用。
+    app_ctx = request.app.state.app_ctx
+    context = require_user_context(request)
+    if is_orchestration_label(context["actor"]):
+        raise AuthorizationError(
+            "authz.lease_human_only",
+            "lease relief requires a human principal; orchestration accounts (agent-*/spec-*) are rejected",
+        )
+    repository = task_repository(app_ctx, request, task_id, body.repo, for_write=True)
+    action = (body.action or "").strip().lower()
+    if action == "release":
+        return ok(release_lease(repository, task_id, context["actor"]))
+    if action == "renew":
+        return ok(renew_lease(repository, task_id, context["actor"]))
+    raise PlatformError("lease.invalid_action", f"action must be release or renew: {body.action!r}")
 
 
 def init_task_endpoint(request: Request, body: InitTaskBody):
