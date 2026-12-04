@@ -104,6 +104,10 @@ def parser_for(role):
         verify.add_argument("--review-report")
         verify.add_argument("--reverify", action="store_true",
                             help="已 Verified 项目任务在新 main 基点显式重跑全部验收门（源 commit 不变）")
+        verify.add_argument("--conformance-surface",
+                            help="运行时覆盖契约 surface 声明（JSON 字符串，kind=asgi/http）")
+        verify.add_argument("--conformance-user-token",
+                            help="运行时注入 user_token 探测凭据（覆盖契约 credentials 钩子产出）")
         verify.add_argument("--verifier", required=True)
         verify.add_argument("--confirmed-by", required=True)
         verify.add_argument("--push", action="store_true")

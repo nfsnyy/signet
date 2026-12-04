@@ -8,9 +8,10 @@ skill 唯一事实源 = 平台仓 skills/aidev-agent/SKILL.md；read_skill 读�
 400 norm.invalid），并携原文字节 sha256（T22/REQ-3：任务包材料清单核验用）。
 
 T22/REQ-1：build_client_package 构建版本化 zip 薄客户端包（EP-01 下载体、
-EP-02 版本面）——钉名内容 = 双角色入口 + signet_client/ 七件 + manifest.json
+EP-02 版本面）——钉名内容 = 双角色入口 + signet_client/ 七件 + aidev/ 引擎
+子集（__init__.py + conformance.py，conformance 探测所需最小集）+ manifest.json
 + 空 workspaces/ 骨架；确定性字节（固定条目序与时间戳），同一工作副本多次
-构建字节一致；包内不含 skill/服务端 aidev/ 包/服务端密钥/需求规范材料。
+构建字节一致；包内不含 skill/服务端 aidev/ 完整包/服务端密钥/需求规范材料。
 """
 import hashlib
 import io
@@ -160,6 +161,14 @@ CLIENT_PACKAGE_MEMBERS = (
     "requests.py",
     "cli.py",
 )
+# T39/REQ-14：conformance 引擎子集随包分发——zip 解压根作 PYTHONPATH 时可直接
+# import aidev.conformance（check_contract / configure_probes）。最小集仅含
+# __init__.py + conformance.py（conformance.py 仅依赖 stdlib，无内部 import 闭包）。
+AIDEV_ENGINE_MEMBERS = (
+    "__init__.py",
+    "conformance.py",
+)
+AIDEV_ENGINE_DIRECTORY = "aidev"
 CLIENT_WORKSPACES_ENTRY = "workspaces/"
 CLIENT_MANIFEST_ENTRY = "manifest.json"
 _ZIP_FIXED_DATE = (1980, 1, 1, 0, 0, 0)
@@ -177,11 +186,12 @@ def build_client_package(platform_root=None):
     """构建版本化 zip 薄客户端包（AC-01/AC-02 钉名函数）。
 
     钉名内容：双角色入口 aidev-agent.py / aidev-operator.py、signet_client/
-    七件钉名成员、manifest.json（client_version/api_version/files[] 逐文件
+    七件钉名成员、aidev/ 引擎子集（__init__.py + conformance.py，conformance
+    探测所需最小集）、manifest.json（client_version/api_version/files[] 逐文件
     sha256，只覆盖文件条目）、空 workspaces/ 骨架。包内不含 skill、服务端
-    aidev/ 包、服务端密钥与需求/规范材料。返回 {"content", "client_version",
-    "api_version", "sha256", "size"}；content 确定性（固定条目序 + 固定时间戳），
-    版本端点 sha256/size 与下载端点字节因此恒等。
+    aidev/ 完整包（仅引擎子集）、服务端密钥与需求/规范材料。返回 {"content",
+    "client_version", "api_version", "sha256", "size"}；content 确定性（固定
+    条目序 + 固定时间戳），版本端点 sha256/size 与下载端点字节因此恒等。
     """
     root = resolve_platform_root(platform_root)
     files = []
@@ -195,6 +205,12 @@ def build_client_package(platform_root=None):
         if not source.is_file():
             raise PlatformError("client.source_missing", f"客户端模块成员缺失: {source}")
         files.append((f"{CLIENT_PACKAGE_DIRECTORY}/{member}", source.read_bytes()))
+    # T39/REQ-14：aidev 引擎子集随包分发
+    for member in AIDEV_ENGINE_MEMBERS:
+        source = root / AIDEV_ENGINE_DIRECTORY / member
+        if not source.is_file():
+            raise PlatformError("client.source_missing", f"aidev 引擎子集成员缺失: {source}")
+        files.append((f"{AIDEV_ENGINE_DIRECTORY}/{member}", source.read_bytes()))
     files.sort(key=lambda item: item[0])
     manifest = {
         "client_version": aidev.__version__,
@@ -207,6 +223,7 @@ def build_client_package(platform_root=None):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         _zip_write_entry(archive, f"{CLIENT_PACKAGE_DIRECTORY}/", b"", directory=True)
+        _zip_write_entry(archive, f"{AIDEV_ENGINE_DIRECTORY}/", b"", directory=True)
         _zip_write_entry(archive, CLIENT_WORKSPACES_ENTRY, b"", directory=True)
         for name, data in files:
             _zip_write_entry(archive, name, data)

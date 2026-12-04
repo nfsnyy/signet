@@ -42,6 +42,14 @@ DEFAULT_CASE_TIMEOUT_SECONDS = 60
 CASE_TIMEOUT_ENV = "SIGNET_CASE_TIMEOUT"
 CONFORMANCE_TIMEOUT_SECONDS = 300
 
+# #105 退役口径：当契约无 surface 声明且无 CLI/env 覆盖时，使用此缺省值。
+# 退役条件：所有活跃契约均已显式声明 surface 字段。
+LEGACY_DEFAULT_SURFACE = {
+    "kind": "asgi",
+    "app": "aidev.web.app:create_app",
+    "credentials": "aidev.conformance:signet_probe_credentials"
+}
+
 SPEC_PIN_FILES = {
     "acceptance_card": "acceptance-card.json",
     "contract": "contract.json",
@@ -390,51 +398,139 @@ def assemble_results_document(metadata, card, mapping, case_results, verifier, m
 # ---------------------------------------------------------------------------
 
 CONFORMANCE_BOOTSTRAP = r"""
+import importlib
 import json
+import os
 import sys
 from pathlib import Path
 
-interfaces_file, task_id, repository = sys.argv[1], sys.argv[2], sys.argv[3]
+interfaces_file, surface_file, task_id, repository = sys.argv[1:5]
 interfaces = json.loads(Path(interfaces_file).read_text(encoding="utf-8"))
+surface = json.loads(Path(surface_file).read_text(encoding="utf-8"))
 
-from aidev import authn
 from aidev.conformance import check_contract, configure_probes
-from aidev.web.app import create_app
 
-probe_session = authn.create_session("conformance-probe")
-sigt = authn.mint_sigt(task_id, "conformance-probe", repository)
-app = create_app(repository)
-configure_probes(user_token=probe_session, sigt=sigt, session_cookie=probe_session, task_id=task_id)
+kind = surface.get("kind")
+if kind == "asgi":
+    app_path = surface["app"]
+    module_name, attr_name = app_path.rsplit(":", 1)
+    module = importlib.import_module(module_name)
+    factory = getattr(module, attr_name)
+    app = factory(repository)
+    
+    user_token_override = os.environ.get("SIGNET_CONFORMANCE_USER_TOKEN")
+    
+    credentials_path = surface.get("credentials")
+    if credentials_path:
+        cred_module_name, cred_attr_name = credentials_path.rsplit(":", 1)
+        cred_module = importlib.import_module(cred_module_name)
+        hook = getattr(cred_module, cred_attr_name)
+        creds = hook(task_id, repository)
+        if user_token_override:
+            creds["user_token"] = user_token_override
+        configure_probes(
+            user_token=creds.get("user_token"),
+            sigt=creds.get("sigt"),
+            session_cookie=creds.get("session_cookie"),
+            task_id=task_id
+        )
+    elif user_token_override:
+        configure_probes(user_token=user_token_override, task_id=task_id)
+    
+    surface_obj = app
+elif kind == "http":
+    user_token_override = os.environ.get("SIGNET_CONFORMANCE_USER_TOKEN")
+    if user_token_override:
+        configure_probes(user_token=user_token_override, task_id=task_id)
+    surface_obj = surface["base_url"]
+else:
+    print(json.dumps({"error": f"unknown surface kind: {kind}"}))
+    sys.exit(1)
+
 try:
-    findings = check_contract(interfaces, app, repository)
+    findings = check_contract(interfaces, surface_obj, repository)
 finally:
     configure_probes()
 print(json.dumps({"findings": findings}, ensure_ascii=False))
 """
 
 
-def run_conformance_locally(contract, task_id, worktree, temporary):
-    """冻结契约 interfaces 非空时对本机被测实例逐项 diff；findings 非空即失败。"""
+def run_conformance_locally(contract, task_id, worktree, temporary, surface_override=None, user_token=None):
+    """冻结契约 interfaces 非空时对本机被测实例逐项 diff；findings 非空即失败。
+    
+    surface_override: 运行时覆盖契约 surface 声明（CLI --conformance-surface 落点）。
+    user_token: 运行时注入 user_token 探测凭据（CLI --conformance-user-token 落点）。
+    """
     interfaces = contract.get("interfaces")
     if not interfaces:
         return
+    
+    # 解析 surface 声明：CLI 覆盖 > env 覆盖 > 契约声明 > 缺省（#105）
+    surface_source = "contract"
+    surface = None
+    
+    # 检查 env 覆盖
+    env_surface_raw = os.environ.get("SIGNET_CONFORMANCE_SURFACE")
+    env_token = os.environ.get("SIGNET_CONFORMANCE_USER_TOKEN")
+    
+    if surface_override is not None:
+        surface = surface_override
+        surface_source = "cli"
+    elif env_surface_raw:
+        try:
+            surface = json.loads(env_surface_raw)
+            surface_source = "env"
+        except json.JSONDecodeError as error:
+            raise ClientInputError(
+                "verify.conformance_surface_invalid",
+                f"SIGNET_CONFORMANCE_SURFACE 不是合法 JSON: {error}",
+            ) from error
+    else:
+        # 契约声明
+        surface = interfaces.get("surface")
+        if surface is None:
+            # #105 缺省分支：活跃契约全部显式声明之日删除
+            surface = LEGACY_DEFAULT_SURFACE
+            surface_source = "legacy_default"
+    
+    # 确定 code_root
     code_root = Path(worktree) if worktree is not None else None
     if code_root is None:
         platform_repo = os.environ.get("SIGNET_PLATFORM_REPO")
         if platform_repo and (Path(platform_repo) / "aidev").is_dir():
             code_root = Path(platform_repo)
+    
+    # 检查缺省分支是否适用（外部 worktree 无 aidev 包）
+    if surface_source == "legacy_default" and code_root is not None:
+        if not (code_root / "aidev").is_dir():
+            raise ClientInputError(
+                "verify.conformance_surface_undeclared",
+                "契约无 surface 声明且无 CLI/env 覆盖，被测 worktree 无 aidev 包（外部项目形态），"
+                "无法使用缺省 surface。请补 --conformance-surface/--conformance-user-token 覆盖通道，"
+                "或 refreeze 契约显式声明 surface 字段。",
+            )
+    
     if code_root is None:
         raise ClientInputError(
             "verify.conformance_target_missing",
             "冻结契约声明 interfaces 但无本机被测代码（无 code worktree 且未设 SIGNET_PLATFORM_REPO），"
             "conformance 无法本机探测",
         )
+    
     repository = Path(temporary) / "conformance-repo"
     init = _git(None, ["init", "--initial-branch=main", str(repository)])
     if init.returncode != 0:
         raise ClientInputError("verify.conformance_failed", f"conformance 编排仓初始化失败: {(init.stderr or '')[-200:]}")
+    
     interfaces_file = Path(temporary) / "conformance-interfaces.json"
     interfaces_file.write_text(json.dumps(interfaces, ensure_ascii=False), encoding="utf-8")
+    
+    surface_file = Path(temporary) / "conformance-surface.json"
+    surface_file.write_text(json.dumps(surface, ensure_ascii=False), encoding="utf-8")
+    
+    # 处理 user_token 注入
+    final_user_token = user_token or env_token
+    
     home = Path(temporary) / "conformance-home"
     home.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
@@ -446,12 +542,27 @@ def run_conformance_locally(contract, task_id, worktree, temporary):
         env["USERPROFILE"] = str(home)
         env["HOMEDRIVE"] = str(home)[:2] if str(home)[1:2] == ":" else str(home)
         env["HOMEPATH"] = str(home)
-    env["PYTHONPATH"] = str(code_root) + os.pathsep + (os.environ.get("PYTHONPATH") or "")
+    
+    # PYTHONPATH: code_root 优先 + bundle 根兜底
+    bundle_root = Path(__file__).parent.parent  # signet_client 的上级 = 平台仓根
+    pythonpath_parts = [str(code_root)]
+    if bundle_root.is_dir():
+        pythonpath_parts.append(str(bundle_root))
+    existing_pythonpath = os.environ.get("PYTHONPATH")
+    if existing_pythonpath:
+        pythonpath_parts.append(existing_pythonpath)
+    env["PYTHONPATH"] = os.pathsep.join(pythonpath_parts)
+    
     env["PYTHONUTF8"] = "1"
     env.pop("SIGNET_STATE_REPO", None)
+    
+    # 注入 user_token 到环境变量（bootstrap 读取）
+    if final_user_token:
+        env["SIGNET_CONFORMANCE_USER_TOKEN"] = final_user_token
+    
     try:
         completed = subprocess.run(
-            [sys.executable, "-c", CONFORMANCE_BOOTSTRAP, str(interfaces_file), task_id, str(repository)],
+            [sys.executable, "-c", CONFORMANCE_BOOTSTRAP, str(interfaces_file), str(surface_file), task_id, str(repository)],
             env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=CONFORMANCE_TIMEOUT_SECONDS, check=False)
     except subprocess.TimeoutExpired as error:
@@ -522,7 +633,23 @@ def _run_local_verify(arguments):
         case_results = execute_cases_locally(spec_directory, contract, worktree)
         document, manual_document = assemble_results_document(
             metadata, card, mapping, case_results, verifier, getattr(arguments, "manual_results", None))
-        run_conformance_locally(contract, task_id, worktree, temporary)
+        # T39 实现轮：CLI 接线——解析值透传至 run_conformance_locally kwargs 面
+        surface_override_raw = getattr(arguments, "conformance_surface", None)
+        surface_override = None
+        if surface_override_raw:
+            try:
+                surface_override = json.loads(surface_override_raw)
+            except json.JSONDecodeError as error:
+                raise ClientInputError(
+                    "verify.conformance_surface_invalid",
+                    f"--conformance-surface 不是合法 JSON: {error}",
+                ) from error
+        user_token_override = getattr(arguments, "conformance_user_token", None)
+        run_conformance_locally(
+            contract, task_id, worktree, temporary,
+            surface_override=surface_override,
+            user_token=user_token_override,
+        )
         uploads = []
         for case_id, case_result in case_results.items():
             uploads.append((case_result["evidence"]["filename"], case_result.pop("_content")))

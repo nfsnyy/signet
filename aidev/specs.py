@@ -432,6 +432,48 @@ def validate_interfaces(interfaces):
             if event_type in event_types:
                 raise PlatformError("c2.interfaces_conflict", f"duplicate event_type: {event_type}")
             event_types.add(event_type)
+    # T39/REQ-14: surface 可选键校验（kind=asgi|http）
+    surface = interfaces.get("surface")
+    if surface is not None:
+        _validate_surface(surface)
+
+
+def _validate_surface(surface):
+    """T39/REQ-14: surface 字段良构校验。
+
+    可选键。在场时必须 object，kind ∈ {asgi, http}，未知键拒止。
+    asgi: app 必备 module:attr 形态，credentials 可选同形态。
+    http: base_url 必备 http(s) URL 形态。
+    一律 c2.interfaces_invalid，消息指向 interfaces.surface.<键>。
+    """
+    if not isinstance(surface, dict):
+        _interfaces_invalid("interfaces.surface must be an object")
+    kind = surface.get("kind")
+    if kind is None:
+        _interfaces_invalid("interfaces.surface.kind is required")
+    if kind not in ("asgi", "http"):
+        _interfaces_invalid(f"interfaces.surface.kind must be 'asgi' or 'http', got {kind!r}")
+    if kind == "asgi":
+        allowed_keys = {"kind", "app", "credentials"}
+        unknown = set(surface) - allowed_keys
+        if unknown:
+            _interfaces_invalid(f"interfaces.surface has unknown keys for kind=asgi: {sorted(unknown)}")
+        app = surface.get("app")
+        if not isinstance(app, str) or ":" not in app:
+            _interfaces_invalid("interfaces.surface.app is required and must be module:attr form")
+        credentials = surface.get("credentials")
+        if credentials is not None and (not isinstance(credentials, str) or ":" not in credentials):
+            _interfaces_invalid("interfaces.surface.credentials must be module:attr form if present")
+    elif kind == "http":
+        allowed_keys = {"kind", "base_url"}
+        unknown = set(surface) - allowed_keys
+        if unknown:
+            _interfaces_invalid(f"interfaces.surface has unknown keys for kind=http: {sorted(unknown)}")
+        base_url = surface.get("base_url")
+        if not isinstance(base_url, str):
+            _interfaces_invalid("interfaces.surface.base_url is required for kind=http")
+        if not (base_url.startswith("http://") or base_url.startswith("https://")):
+            _interfaces_invalid("interfaces.surface.base_url must be an http(s) URL")
 
 
 def validate_interfaces_presence(metadata, contract):

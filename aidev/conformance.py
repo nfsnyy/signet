@@ -271,6 +271,31 @@ def _teardown_probe_accounts():
         pass
 
 
+def signet_probe_credentials(task_id: str, repository: str) -> dict:
+    """signet 平台专用凭据钩子（surface 声明的 credentials 装载目标）。
+    
+    打包 create_session/mint_sigt 逻辑，返回键恰好 {user_token, sigt, session_cookie}。
+    外部项目应实现自己的凭据钩子，不要依赖此函数。
+    
+    Args:
+        task_id: 任务 ID（用于 mint_sigt）
+        repository: 状态仓路径（用于 mint_sigt）
+    
+    Returns:
+        dict: {user_token, sigt, session_cookie}，值 None=该族占位
+    """
+    from . import authn
+    
+    probe_session = authn.create_session("conformance-probe")
+    sigt = authn.mint_sigt(task_id, "conformance-probe", repository)
+    
+    return {
+        "user_token": probe_session,
+        "sigt": sigt,
+        "session_cookie": probe_session,
+    }
+
+
 # ---------------------------------------------------------------------------
 # JSON schema 子集 diff（端点响应体与事件 payload 共用）
 # ---------------------------------------------------------------------------
