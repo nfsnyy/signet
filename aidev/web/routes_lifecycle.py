@@ -303,6 +303,7 @@ def vetoes_endpoint(
     task_id: str | None = Form(None),
     veto_id: str | None = Form(None),
     reason: str | None = Form(None),
+    self_approve_ack: str | None = Form(None),
     propose: bool = Form(False),
     approve: bool = Form(False),
     reject: bool = Form(False),
@@ -352,7 +353,11 @@ def vetoes_endpoint(
         if not veto_id:
             raise PlatformError("veto.missing_arguments", "--veto-id is required")
         if approve:
-            return ok(decide_veto(repository, veto_id, "approve", identity, None, push))
+            # T37/REQ-12（AC-06/AC-09）：自批 ack 仅经本端点透传；本端点属
+            # operator 域（中间件已把守：sigt/PAT 403、匿名 401），仅本人交互
+            # 登录可达。请求体 self_approved 字段不声明不采纳，留痕由服务端写。
+            return ok(decide_veto(repository, veto_id, "approve", identity, None, push,
+                                  self_approve_ack=self_approve_ack))
         if reject:
             return ok(decide_veto(repository, veto_id, "reject", identity, reason, push))
         return ok(decide_veto(repository, veto_id, "withdraw", identity, None, push))

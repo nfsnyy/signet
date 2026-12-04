@@ -24,6 +24,7 @@ from pathlib import Path
 import aidev
 from .errors import NotFoundError, PlatformError
 
+SKILL_ROLE_DIRS = {"agent": "aidev-agent", "operator": "aidev-operator"}
 SKILL_RELATIVE = Path("skills") / "aidev-agent" / "SKILL.md"
 NORM_DOC_NAMES = ("三件套编写规范.md", "页面呈现规范.md", "operator手册.md")
 MARKER_TEMPLATE = "<!-- signet-skill v{version}@{commit} -->"
@@ -64,14 +65,23 @@ def platform_head(platform_root):
     )
 
 
-def read_skill(platform_root=None):
+def read_skill(platform_root=None, role="agent"):
     """分发 skill 全文：标识行 + 仓内原文字节（AC-01/AC-04 钉名函数）。
 
+    T37/REQ-12（AC-01）：role 参数化——agent（缺省，现行行为逐字节零回退）与
+    operator 双角色，事实源单份（仓内 skills/<role_dir>/SKILL.md，禁第二份拷贝）；
+    未知 role 干净拒 skill.invalid_role（400）。
     返回 {"version", "commit", "content", "source"}；content 首行为标识行，
     其余部分与仓内文件逐字节一致。
     """
+    role_dir = SKILL_ROLE_DIRS.get(str(role or "agent"))
+    if role_dir is None:
+        raise PlatformError(
+            "skill.invalid_role",
+            f"未知 skill 角色: {role!r}（合法值：agent / operator）",
+        )
     root = resolve_platform_root(platform_root)
-    source = root / SKILL_RELATIVE
+    source = root / "skills" / role_dir / "SKILL.md"
     if not source.is_file():
         raise NotFoundError("skill.not_found", f"skill 事实源缺失: {source}")
     raw = source.read_text(encoding="utf-8")

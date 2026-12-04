@@ -151,6 +151,7 @@ def parser_for(role):
         veto.add_argument("--contract")
         veto.add_argument("--mapping")
         veto.add_argument("--reason")
+        veto.add_argument("--self-approve-ack")
         veto.add_argument("--propose", action="store_true")
         veto.add_argument("--approve", action="store_true")
         veto.add_argument("--reject", action="store_true")

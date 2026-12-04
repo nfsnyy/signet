@@ -51,3 +51,12 @@ python aidev-operator.py close --task-id <id> --decision accept \
 需求收口（#76）：`python aidev-operator.py requirement-closeout --requirement <id> [--repo <逻辑 project_id>]`——结算门同 API：仅 confirmed 且条目覆盖率 100% 翻 closed（不足→`requirement.not_closable`，非 confirmed→`requirement.invalid_state`，均零副作用）；仅本人交互登录可过（sigt/PAT 一律 403 `authz.session_required`）。任务 close 时核承载需求覆盖率，100% 即提示 owner 执行本动词。
 
 注意：verify --execute 服务端净室跑全部冻结案可能数分钟，CLI 默认超时 60s——大任务先 `export SIGNET_REQUEST_TIMEOUT=600`（T22 教训）。
+
+## release-lease / renew-lease（租约救济）
+
+REQ-11 租约救济双动词：对 In Progress 任务的活跃租约做人工干预——`release-lease` 清空活跃租约（落 `lease.released` 事件，actor=操作 operator；典型场景=执行者掉线/换执行者前的清场）；`renew-lease` 将活跃租约 expires_at 顺延 24h（落 `lease.renewed` 事件）。拒止面：无活跃租约一律 **409 `lease.not_active`**；仅本人交互登录可执行——sigt/PAT/编排账号一律 **403**。
+
+```bash
+python aidev-operator.py release-lease --task-id <id> [--repo <逻辑 project_id>]
+python aidev-operator.py renew-lease --task-id <id> [--repo <逻辑 project_id>]
+```

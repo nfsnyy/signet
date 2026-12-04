@@ -203,20 +203,27 @@ async def projects_register_page(request: Request):
         return HTMLResponse(pages.render_projects(
             session["user"], project_store.list_projects(), error=error.message,
             project_ctx=_page_project_context(app_ctx, session)))
-    return RedirectResponse(url="/projects/{}".format(record["project_id"]), status_code=303)
+    # T37/REQ-12（AC-04，#102① 裁决项-5）：注册成功即自动设为活动项目，
+    # 详情页携成功提示锚「已设为活动项目」。
+    token = request.cookies.get(authn.SESSION_COOKIE)
+    if token:
+        authn.set_session_active_project(token, record["project_id"])
+    return RedirectResponse(url="/projects/{}?registered=1".format(record["project_id"]), status_code=303)
 
 
-def project_detail_page(request: Request, project_id: str):
+def project_detail_page(request: Request, project_id: str, registered: str | None = None):
     app_ctx = request.app.state.app_ctx
     session = page_session(request)
     if session is None:
         return RedirectResponse(url="/login", status_code=302)
     record = _require_project_record(project_id)
+    # 仅识别钉名提示键（不反射任意 query 文本）；registered=1 = 注册成功动线。
+    notice = "项目注册成功，已设为活动项目。" if registered == "1" else None
     return HTMLResponse(pages.render_project_detail(
         session["user"], record,
         project_store.project_credentials_view(project_id),
         _project_recent_events(app_ctx, record),
-        notice=None,
+        notice=notice,
         project_ctx=_page_project_context(app_ctx, session),
     ))
 

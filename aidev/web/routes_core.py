@@ -49,8 +49,9 @@ def health():
     return {"status": "ok"}
 
 
-def skill_endpoint(request: Request):
-    document = distribution.read_skill()
+def skill_endpoint(request: Request, role: str | None = None):
+    # T37/REQ-12（AC-01）：?role=agent（缺省）/operator 双角色分发；未知 role 400。
+    document = distribution.read_skill(role=role or "agent")
     return Response(
         content=document["content"].encode("utf-8"),
         media_type="text/plain; charset=utf-8",

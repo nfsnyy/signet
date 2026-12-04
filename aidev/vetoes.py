@@ -15,6 +15,24 @@ VETO_DELAY_HOURS = 24
 VETO_LOG = Path("vetoes") / "vetoes.jsonl"
 
 
+def veto_delay_hours():
+    """T37/REQ-12（AC-07，#46）：冷却时长 env 化（SIGNET_VETO_DELAY_HOURS）。
+
+    缺省 24 不回退；合法数值（含 0，单人部署声明面）按声明取值；
+    非法值（非数值/负数）回落 24（裁决项-7 建议裁决）。
+    """
+    raw = os.environ.get("SIGNET_VETO_DELAY_HOURS")
+    if raw is None:
+        return VETO_DELAY_HOURS
+    try:
+        value = float(raw.strip())
+    except (ValueError, AttributeError):
+        return VETO_DELAY_HOURS
+    if value < 0:
+        return VETO_DELAY_HOURS
+    return value
+
+
 def veto_log_path(repository):
     return Path(repository) / VETO_LOG
 
@@ -189,7 +207,7 @@ def propose_veto(repository, task_id, card_file, contract_file, mapping_file, re
             "reason": reason,
             "proposed_by": actor,
             "proposed_at": proposed_at,
-            "delay_until": (datetime.now(timezone.utc) + timedelta(hours=VETO_DELAY_HOURS)).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "delay_until": (datetime.now(timezone.utc) + timedelta(hours=veto_delay_hours())).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             "status": "proposed",
             "files": {key: {"sha256": digest} for key, digest in hashes.items()},
             "analysis": analysis,
@@ -210,7 +228,7 @@ def propose_veto(repository, task_id, card_file, contract_file, mapping_file, re
         lock.unlink(missing_ok=True)
 
 
-def decide_veto(repository, veto_id, action, actor, reason=None, push=False):
+def decide_veto(repository, veto_id, action, actor, reason=None, push=False, self_approve_ack=None):
     repository = ensure_repository(repository)
     if action not in {"approve", "reject", "withdraw"}:
         raise PlatformError("veto.invalid_action", "action must be approve, reject, or withdraw")
@@ -232,7 +250,14 @@ def decide_veto(repository, veto_id, action, actor, reason=None, push=False):
         update["decided_at"] = decided_at
         if action == "approve":
             if actor == veto["proposed_by"]:
-                raise PlatformError("veto.self_approve", "a veto cannot be approved by its proposer")
+                # T37/REQ-12（AC-06，F-11）：显式自批通道——携非空理由的本人
+                # approve 放行并留痕 self_approved:true + 理由；不携理由仍拒
+                # （多人语义零回退）。授权面由 API 层把守（仅本人交互登录）。
+                ack = (self_approve_ack or "").strip()
+                if not ack:
+                    raise PlatformError("veto.self_approve", "a veto cannot be approved by its proposer")
+                update["self_approved"] = True
+                update["self_approve_ack"] = ack
             update["status"] = "approved"
             update["effective_at"] = decided_at
         elif action == "reject":
@@ -248,7 +273,13 @@ def decide_veto(repository, veto_id, action, actor, reason=None, push=False):
             update["status"] = "withdrawn"
         log_path = veto_log_path(repository)
         append_jsonl(log_path, [update])
-        event = make_event(f"veto.{action}d", veto.get("task_id"), actor, veto.get("proposed_by"), "proposed", update["status"], payload={"veto_id": veto_id, "reason": reason or veto.get("reason")})
+        payload = {"veto_id": veto_id, "reason": reason or veto.get("reason")}
+        if update.get("self_approved") is True:
+            # EVT-01（T37/AC-06）：自批留痕——payload 携 self_approved:true，
+            # 自批理由入 reason 键（严格 diff 下不新增声明外键）。
+            payload["self_approved"] = True
+            payload["reason"] = update["self_approve_ack"]
+        event = make_event(f"veto.{action}d", veto.get("task_id"), actor, veto.get("proposed_by"), "proposed", update["status"], payload=payload)
         events_file = event_path(repository)
         append_jsonl(events_file, stamp_events(repository, [event]))
         commit = commit_paths(repository, [log_path.relative_to(repository), events_file.relative_to(repository)], f"{action.capitalize()} veto {veto_id}", push=push)

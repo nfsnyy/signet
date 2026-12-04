@@ -330,6 +330,15 @@ def render_guide():
         "<p>从 operator 领到任务 sigt 后执行 <code>claim --handoff</code>——任务包自带 skill"
         "（工作区落地 <code>.signet-skill.md</code>）与材料清单（skill / 需求正文 / 验收卡 / "
         "hints 随包，规范材料经 <code>/api/norms/&lt;name&gt;</code> 随取），零本机先验文件。</p></div>"
+        "<div class=\"card\"><h2>operator 入场旅程（与 agent 三步并列）</h2>"
+        "<p>担任 operator（流程仪仗 + 验收人）按以下动线入场：</p>"
+        "<p>① 获取 operator skill：下载 <a href=\"/api/skill?role=operator\" download=\"SKILL.md\">"
+        "SKILL.md（GET /api/skill?role=operator）</a>——与 agent skill 同一分发端点、"
+        "同一版本标识口径，匿名可读；</p>"
+        "<p>② 取得凭据：浏览器经 <a href=\"/login\">/login</a> 登录，或 CLI <code>login</code> 动词"
+        "拿到本机令牌（PAT 供需求起草面使用）；</p>"
+        "<p>③ 开工动线：建任务（init-task）→ 派活（权威 claim 铸 sigt + 出派活卡）→ "
+        "验收（verify / close），全流程见 operator skill 与 operator手册。</p></div>"
     )
     return _page("接入指南", "未登录", "guide", body)
 

@@ -75,8 +75,9 @@ def resolve_repo(app_ctx, request_repo, for_write=False, session=None):
         else:
             raise PlatformError(
                 "repo.no_active_project",
-                "未配置默认项目：请先在 /projects 注册或切换活动项目，"
-                "或服务端以 --repo/SIGNET_STATE_REPO 绑定默认项目",
+                "当前会话还没有选择活动项目，服务端也未绑定默认项目："
+                "请先在 /projects 注册项目并切换本会话的活动项目，"
+                "或由部署方在启动服务时以 --repo/SIGNET_STATE_REPO 绑定默认项目",
             )
     if configured_repo and is_path_form_repo(request_repo):
         raise PlatformError(

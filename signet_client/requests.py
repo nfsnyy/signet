@@ -215,6 +215,7 @@ def build_request(role, arguments, sigt_payload=None):
             "task_id": arguments.task_id,
             "veto_id": arguments.veto_id,
             "reason": arguments.reason,
+            "self_approve_ack": getattr(arguments, "self_approve_ack", None),
             "propose": str(arguments.propose).lower(),
             "approve": str(arguments.approve).lower(),
             "reject": str(arguments.reject).lower(),
