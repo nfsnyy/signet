@@ -410,6 +410,12 @@ surface = json.loads(Path(surface_file).read_text(encoding="utf-8"))
 
 from aidev.conformance import check_contract, configure_probes
 
+supplies_path = surface.get("probe_supplies")
+supplies = None
+if supplies_path:
+    supplies_module_name, supplies_attr_name = supplies_path.rsplit(":", 1)
+    supplies = getattr(importlib.import_module(supplies_module_name), supplies_attr_name)
+
 kind = surface.get("kind")
 if kind == "asgi":
     app_path = surface["app"]
@@ -448,10 +454,13 @@ else:
     sys.exit(1)
 
 try:
-    findings = check_contract(interfaces, surface_obj, repository)
+    skips = []
+    findings = check_contract(interfaces, surface_obj, repository,
+                              skips=skips, probe_supplies=supplies)
 finally:
     configure_probes()
-print(json.dumps({"findings": findings}, ensure_ascii=False))
+print(json.dumps({"findings": findings, "skips": skips}, ensure_ascii=False))
+
 """
 
 

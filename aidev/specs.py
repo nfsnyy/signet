@@ -324,6 +324,35 @@ def _validate_schema_subset(schema, where):
         _validate_schema_subset(items, f"{where}.items")
 
 
+VALID_REQUEST_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _validate_endpoint_request(endpoint, endpoint_id):
+    """T40/REQ-2：端点可选 request 键——{"body": <schema 子集>}，仅写方法可携。
+
+    非法形态一律 c2.interfaces_invalid，消息指向 endpoint <id>.request 面。
+    """
+    request = endpoint.get("request")
+    if request is None:
+        return
+    where = f"endpoint {endpoint_id}.request"
+    if not isinstance(request, dict):
+        _interfaces_invalid(f"{where} must be an object")
+    unknown = set(request) - {"body"}
+    if unknown:
+        _interfaces_invalid(f"{where} has unsupported keys: {sorted(unknown)}")
+    method = endpoint.get("method")
+    if method not in VALID_REQUEST_METHODS:
+        _interfaces_invalid(f"{where} is only allowed for write methods "
+                            f"{sorted(VALID_REQUEST_METHODS)}, got method {method!r}")
+    body = request.get("body")
+    if body is None:
+        _interfaces_invalid(f"{where}.body is required")
+    _validate_schema_subset(body, f"{where}.body")
+    if body.get("type") != "object":
+        _interfaces_invalid(f"{where}.body must declare type=object")
+
+
 def _validate_auth_matrix(auth, where):
     if not isinstance(auth, dict):
         _interfaces_invalid(f"{where}.auth must be an object")
@@ -377,6 +406,7 @@ def validate_interfaces(interfaces):
             if not isinstance(path, str) or not path.startswith("/"):
                 _interfaces_invalid(f"endpoint {endpoint_id}.path must be an absolute path")
             _validate_auth_matrix(endpoint.get("auth"), f"endpoint {endpoint_id}")
+            _validate_endpoint_request(endpoint, endpoint_id)
             responses = endpoint.get("responses")
             if not isinstance(responses, dict) or "success" not in responses or "rejection" not in responses:
                 _interfaces_invalid(f"endpoint {endpoint_id}.responses must declare success and rejection")
@@ -454,7 +484,7 @@ def _validate_surface(surface):
     if kind not in ("asgi", "http"):
         _interfaces_invalid(f"interfaces.surface.kind must be 'asgi' or 'http', got {kind!r}")
     if kind == "asgi":
-        allowed_keys = {"kind", "app", "credentials"}
+        allowed_keys = {"kind", "app", "credentials", "probe_supplies"}
         unknown = set(surface) - allowed_keys
         if unknown:
             _interfaces_invalid(f"interfaces.surface has unknown keys for kind=asgi: {sorted(unknown)}")
@@ -464,8 +494,9 @@ def _validate_surface(surface):
         credentials = surface.get("credentials")
         if credentials is not None and (not isinstance(credentials, str) or ":" not in credentials):
             _interfaces_invalid("interfaces.surface.credentials must be module:attr form if present")
+        _validate_probe_supplies(surface)
     elif kind == "http":
-        allowed_keys = {"kind", "base_url"}
+        allowed_keys = {"kind", "base_url", "probe_supplies"}
         unknown = set(surface) - allowed_keys
         if unknown:
             _interfaces_invalid(f"interfaces.surface has unknown keys for kind=http: {sorted(unknown)}")
@@ -474,6 +505,16 @@ def _validate_surface(surface):
             _interfaces_invalid("interfaces.surface.base_url is required for kind=http")
         if not (base_url.startswith("http://") or base_url.startswith("https://")):
             _interfaces_invalid("interfaces.surface.base_url must be an http(s) URL")
+        _validate_probe_supplies(surface)
+
+
+def _validate_probe_supplies(surface):
+    """T40/REQ-3：surface 可选 probe_supplies 键（module:attr 形态，两 kind 皆可）。"""
+    supplies = surface.get("probe_supplies")
+    if supplies is None:
+        return
+    if not isinstance(supplies, str) or ":" not in supplies:
+        _interfaces_invalid("interfaces.surface.probe_supplies must be module:attr form if present")
 
 
 def validate_interfaces_presence(metadata, contract):
