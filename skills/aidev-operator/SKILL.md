@@ -140,6 +140,14 @@ python aidev-agent.py login --user nfsnyy --password '<口令，hints.md/口头�
 
 出卡/收官必含**需求关账检查**（#76）：任务 close 时核承载需求条目覆盖率，100% 即提示 owner 执行 `requirement-closeout` 收口（结算门同 API：confirmed+覆盖率 100%；CLI：`python aidev-operator.py requirement-closeout --requirement <id> [--repo <逻辑 id>]`）。
 
+12. **计数钉换轨对账（§7.12 / §15 #109，T41 起）**：submit 的三件套里凡出现回归守护案，
+核对是否钉**本规格自身案集合**（案数 + 案体 sha256 集合，须能在 contract.assets 与
+自证锚索引件里逐件机械对账）；发现以 `tests.run quick --collect-only` 全仓聚合数作等值
+断言的形态——**绝对全局计数钉属禁用反模式**（跨规格互斥；写侧见三件套编写规范 §2.5，
+本条为对账侧双落点），当场指出并要求按新范式改写后再冻结。历史件不回填、随触改换轨；
+全仓 collect 现值只作观察注记入卡面，不得作判定目标。整层绿类判据须核对红因点名
+（锚缺席/壳依赖等既有缺陷类可留档，无归因红一律打回）。
+
 ## 7. 对账清单（submit 后必做）
 
 1. 账本事件链完整、归因 actor=签发人 / obo=执行者（`grep <task_id> events/events.jsonl`）。

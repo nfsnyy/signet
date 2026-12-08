@@ -5,9 +5,13 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+try:
+    from tests import frozen_cases
+except ImportError:  # 直接以脚本方式跑时 sys.path[0]=tests/
+    import frozen_cases
 
 PLATFORM = Path(__file__).resolve().parents[1]
-CASES_DIR = PLATFORM / "workspaces" / "t40-draft" / "draft" / "cases"
+CASES_DIR = frozen_cases.case_dir("spec-36b34c92-f195-4a46-901b-64d33b836902", "case-signet-legacy-parity.py")
 CASE_FILE = CASES_DIR / "case-signet-legacy-parity.py"
 
 

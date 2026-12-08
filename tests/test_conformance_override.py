@@ -5,9 +5,13 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+try:
+    from tests import frozen_cases
+except ImportError:  # 直接以脚本方式跑时 sys.path[0]=tests/
+    import frozen_cases
 
 PLATFORM = Path(__file__).parent.parent
-CONTRACT_DIR = PLATFORM / "workspaces" / "t39-impl" / "contract"
+CONTRACT_DIR = frozen_cases.case_dir("spec-1d5032be-134e-4913-aa5b-0c923af35adb", "case-conformance-override.py")
 
 
 class ConformanceOverrideTest(unittest.TestCase):
